@@ -140,7 +140,9 @@ def build_initial_state(lmax: int, grid: str, extend: bool
         sampling=earth_model.sampling,
         extend=earth_model.extend,
     )
-    initial_state = EarthState(ice_thickness, sea_level, earth_model)
+    initial_state = EarthState(
+        ice_thickness, sea_level, earth_model, exclude_caspian=True
+    )
     sle = SeaLevelEquation(earth_model)
     return initial_state, earth_model, sle
 
@@ -293,6 +295,10 @@ def save_bathymetry(new_state: EarthState, fields: dict, diagnostics: dict,
             "bedrock": (("lat", "lon"), fields["bedrock_m"].astype("float32")),
             "ice_thickness": (("lat", "lon"), fields["ice_thickness_m"].astype("float32")),
             "surface": (("lat", "lon"), fields["surface_m"].astype("float32")),
+            "ocean_function": (
+                ("lat", "lon"),
+                new_state.ocean_function.data.astype("int8"),
+            ),
         },
         coords={
             "lat": lat_coord,
@@ -315,6 +321,12 @@ def save_bathymetry(new_state: EarthState, fields: dict, diagnostics: dict,
     ds["surface"].attrs.update(
         long_name="Migrated surface elevation (height of highest point of ice or bedrock)",
         units="m",
+    )
+    ds["ocean_function"].attrs.update(
+        long_name="Ocean function (1 = ocean incl. floating ice shelves, 0 = land/grounded ice)",
+        flag_values="0, 1",
+        flag_meanings="land_or_grounded_ice ocean_or_ice_shelf",
+        note="Caspian Sea excluded (treated as land)",
     )
 
     # Flip latitude to South-to-North (ascending) before saving.

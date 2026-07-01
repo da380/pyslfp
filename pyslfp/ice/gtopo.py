@@ -11,6 +11,7 @@ import numpy as np
 import xarray as xr
 from pyshtools import SHGrid
 
+from ..core import WATER_DENSITY, ICE_DENSITY
 from .ice_models import BaseIceModel
 
 
@@ -20,6 +21,14 @@ class PresentDayHighResModel(BaseIceModel):
     two high-resolution NetCDF files (one for bedrock, one for ice thickness).
 
     To avoid spatial aliasing (ringing), the lmax of the output must match the native resolution of the input data.
+
+    Note on registration: the native arrays are fed directly to
+    ``SHGrid.from_array`` without resampling. ETOPO data is pixel/cell-centre
+    registered, whereas a Driscoll-Healy grid is node/gridline registered (row 0
+    on +90 deg, column 0 on lon 0). The values are therefore relabelled onto the
+    DH nodes, i.e. shifted by half a grid cell (~0.04 deg at lmax=1079). This is
+    negligible for the smooth global solve; downstream products that need to align
+    with the source ETOPO should relabel coordinates back to the pixel centres.
     """
 
     def __init__(
@@ -33,6 +42,8 @@ class PresentDayHighResModel(BaseIceModel):
         lon_var: str = "lon",
         lat_var: str = "lat",
         length_scale: float = 1.0,
+        water_density: float = WATER_DENSITY,
+        ice_density: float = ICE_DENSITY,
     ) -> None:
         """
         Initializes the static present-day model.
@@ -45,6 +56,12 @@ class PresentDayHighResModel(BaseIceModel):
             lon_var (str): The variable name for longitude in both files.
             lat_var (str): The variable name for latitude in both files.
             length_scale (float): Scaling factor to non-dimensionalize outputs.
+            water_density (float): Ocean water density (kg/m^3) for the grounding
+                test. Defaults to the package constant; pass the EarthModel's
+                ``raw_water_density`` to keep the flotation logic consistent.
+            ice_density (float): Ice density (kg/m^3) for the grounding test.
+                Defaults to the package constant; pass the EarthModel's
+                ``raw_ice_density`` to stay consistent.
         """
         super().__init__(length_scale=length_scale)
 
@@ -73,9 +90,9 @@ class PresentDayHighResModel(BaseIceModel):
         # Replace NaNs over ocean/land safely to 0 meters of ice
         self._ice_array = np.nan_to_num(ice_data[ice_var].values, nan=0.0)
 
-        # Physics constants
-        self._ice_density = 917.0 #todo - dont hard code?
-        self._water_density = 1028.0
+        # Physics constants (only their ratio matters for the grounding test).
+        self._ice_density = ice_density
+        self._water_density = water_density
 
     def get_ice_thickness_and_topography(
         self,
@@ -113,38 +130,25 @@ class PresentDayHighResModel(BaseIceModel):
             topo_scaled,
         )
 
-        # --- Evaluate and enforce the requested 'extend' state ---
-        nlat = ice_scaled.shape[0]
-        is_currently_extended = (nlat % 2 != 0)
-
-        def apply_extend_choice(arr: np.ndarray) -> np.ndarray:
-            if extend and not is_currently_extended:
-                # Add a 360E column by wrapping the 0E column
-                arr = np.pad(arr, ((0, 0), (0, 1)), mode='wrap')
-                # Take the mean of the lowest latitude band to represent 90S.
-                south_pole_value = np.mean(arr[-1, :])
-                south_pole_row = np.full((1, arr.shape[1]), south_pole_value)
-                arr = np.vstack((arr, south_pole_row))
-                return arr
-            elif not extend and is_currently_extended:
-                # Strip the redundant 90S row and 360E column
-                return arr[:-1, :-1]
-            return arr
-
-        topo_combined = apply_extend_choice(topo_combined)
-        ice_scaled = apply_extend_choice(ice_scaled)
-        
-        # Construct PySHTools Grids directly from the padded/trimmed arrays
+        # Construct PySHTools Grids directly from the native arrays. The grid type
+        # (lmax and extend state) is inferred from the array shape by from_array.
         topo_grid = SHGrid.from_array(topo_combined, grid=grid)
         ice_grid = SHGrid.from_array(ice_scaled, grid=grid)
 
-        # Make sure the lmax matches
-        assert topo_grid.lmax == target_lmax, (
-            f"Topography grid lmax ({topo_grid.lmax}) does not match target lmax ({target_lmax})."
-        )
-        assert ice_grid.lmax == target_lmax, (
-            f"Ice grid lmax ({ice_grid.lmax}) does not match target lmax ({target_lmax})."
-        )
+        # Validate that the native data matches the requested grid. A mismatch here
+        # means the input resolution or extend state is incompatible with the request.
+        for name, g in (("Topography", topo_grid), ("Ice", ice_grid)):
+            if g.lmax != target_lmax:
+                raise ValueError(
+                    f"{name} grid lmax ({g.lmax}) does not match target lmax "
+                    f"({target_lmax}). Check the input data resolution."
+                )
+            if g.extend != extend:
+                raise ValueError(
+                    f"{name} grid extend ({g.extend}) does not match requested extend "
+                    f"({extend}). The native data has shape {g.data.shape}; build the "
+                    f"EarthModel with extend={g.extend} to match."
+                )
 
         return ice_grid, topo_grid
 

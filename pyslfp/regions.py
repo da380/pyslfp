@@ -28,7 +28,7 @@ class Regions:
     Note:
         This class is intended to be used as a mixin for the `FingerPrint` class.
         It expects the child class to provide `lats()`, `lons()`, `lmax`,
-        and `grid` properties.
+        `grid`, and `extend` properties.
     """
 
     # ==================================================================== #
@@ -354,7 +354,11 @@ class Regions:
                 ) from exc
 
         lons, lats = self.lons(), self.lats()
-        lon_mesh, lat_mesh = np.meshgrid(lons[:-1], lats)
+        # On extended grids the final longitude column is a redundant copy of the
+        # first (360E == 0E); mask the unique columns and re-wrap afterwards. On
+        # non-extended grids every longitude is unique, so mask all of them.
+        mask_lons = lons[:-1] if self.extend else lons
+        lon_mesh, lat_mesh = np.meshgrid(mask_lons, lats)
         lon_mesh_180 = np.where(lon_mesh > 180, lon_mesh - 360, lon_mesh)
 
         with warnings.catch_warnings():
@@ -376,12 +380,13 @@ class Regions:
                     UserWarning,
                 )
         else:
-            combined_layer = np.zeros((len(lats), len(lons) - 1), dtype=bool)
+            combined_layer = np.zeros((len(lats), len(mask_lons)), dtype=bool)
 
         mask_data = np.where(combined_layer, 1.0, value)
-        masked_data = np.hstack((mask_data, mask_data[:, 0:1]))
+        if self.extend:
+            mask_data = np.hstack((mask_data, mask_data[:, 0:1]))
 
-        return SHGrid.from_array(masked_data, grid=self.grid)
+        return SHGrid.from_array(mask_data, grid=self.grid)
 
     def regionmask_projection(
         self, region_names: Union[str, List[str]], /, *, value: float = np.nan
@@ -400,13 +405,14 @@ class Regions:
                 ) from exc
 
         lons, lats = self.lons(), self.lats()
-        mask_unextended = self._ar6_regions.mask(lons[:-1], lats)
-        combined_layer = np.isin(mask_unextended.data, region_ids)
+        # See _apply_regionmask: only strip/re-wrap the redundant column when extended.
+        mask_lons = lons[:-1] if self.extend else lons
+        mask_grid = self._ar6_regions.mask(mask_lons, lats)
+        combined_layer = np.isin(mask_grid.data, region_ids)
 
-        masked_data_unextended = np.where(combined_layer, 1.0, value)
-        masked_data = np.hstack(
-            (masked_data_unextended, masked_data_unextended[:, 0:1])
-        )
+        masked_data = np.where(combined_layer, 1.0, value)
+        if self.extend:
+            masked_data = np.hstack((masked_data, masked_data[:, 0:1]))
         return SHGrid.from_array(masked_data, grid=self.grid)
 
     def imbie_ant_projection(

@@ -168,12 +168,30 @@ def parse_arguments() -> argparse.Namespace:
 
 
 def regional_densities(
-    names, prior, posterior, data_measure, total_average, wmb_average, model, n_jobs
+    names,
+    prior,
+    posterior,
+    data_measure,
+    total_average,
+    wmb_average,
+    model,
+    n_jobs,
+    wmb_error=None,
 ):
     """The posterior of each regional average against its prior and against
-    WMB's estimate, whose mean is WMB applied to the data and whose
-    covariance is the noise's alone. Returns the table and the figure."""
+    WMB's estimate, whose mean is WMB applied to the data. Its width is that
+    of its whole error under the prior, the propagated noise and the error
+    on noise-free data together, if `wmb_error` (the operator of
+    `common.wmb_error_operator`) is given, and of the noise alone if not.
+    Returns the table and the figure."""
     wmb_averages = common.dense(data_measure, wmb_average)
+    if wmb_error is not None:
+        whole = common.variances(wmb_averages) + common.variances(
+            common.dense(prior, wmb_error, n_jobs=n_jobs)
+        )
+        wmb_averages = inf.GaussianMeasure.from_standard_deviations(
+            wmb_averages.domain, np.sqrt(whole)
+        ).translate(wmb_averages.expectation)
     posterior_averages = common.dense(posterior, total_average, n_jobs=n_jobs)
     prior_averages = common.dense(prior, total_average, n_jobs=n_jobs)
     truth = total_average(model)
@@ -247,7 +265,48 @@ def degree_coefficients(
         truth=coefficients(model),
         labels=[label for _, label in components],
     )
-    return table, fig
+    return table, fig, interval_figure(
+        [name for name, _ in components],
+        common.standard_deviations(prior_c),
+        posterior_c.expectation,
+        common.standard_deviations(posterior_c),
+        coefficients(model),
+    )
+
+
+def interval_figure(names, prior_stds, means, stds, truth):
+    """Each coefficient's prior and posterior side by side: the interval of
+    two standard deviations about the prior's mean, zero, and about the
+    posterior's, with the true value marked. The two differ by more than an
+    order of magnitude, which densities on one axis cannot show."""
+    fig, ax = plt.subplots(figsize=(6.0, 4.2), layout="constrained")
+    x = np.arange(len(names))
+    ax.errorbar(
+        x - 0.12,
+        np.zeros(len(names)),
+        yerr=2.0 * np.asarray(prior_stds),
+        fmt="none",
+        ecolor="0.6",
+        elinewidth=6,
+        label="Prior (two standard deviations)",
+    )
+    ax.errorbar(
+        x + 0.12,
+        means,
+        yerr=2.0 * np.asarray(stds),
+        fmt="none",
+        ecolor="tab:blue",
+        elinewidth=6,
+        label="Posterior (two standard deviations)",
+    )
+    ax.scatter(x + 0.12, truth, color="black", marker="x", zorder=5, label="Truth")
+    ax.set_xticks(x)
+    ax.set_xticklabels([f"$\\zeta_{{{name.strip('()')}}}$" for name in names])
+    ax.set_ylabel("Coefficient of the direct load (mm EWT)")
+    ax.axhline(0.0, color="black", linewidth=0.5)
+    ax.grid(True, axis="y", alpha=0.3)
+    ax.legend(fontsize=8)
+    return fig
 
 
 # ================================================================ #
@@ -390,9 +449,13 @@ def main():
         )
     else:
         print(f"Assembling the normal matrix of {forward.codomain.dim} data...")
+        import time
+
+        start = time.perf_counter()
         preconditioner = common.exact_preconditioner(
             forward, prior, noise, noise_matrix=noise_matrix, n_jobs=common.jobs(args)
         )
+        print(f"  block built in {time.perf_counter() - start:.1f} s", flush=True)
 
     print("Solving for the posterior...")
     posterior, qoi_posterior, qoi_inversion = common.solve_posterior(
@@ -443,6 +506,9 @@ def main():
             wmb_average,
             model,
             common.jobs(args, len(names)),
+            wmb_error=common.wmb_error_operator(
+                physics, scale_mm * average, wmb_average, args
+            ),
         )
         metrics.append(table)
 
@@ -452,7 +518,11 @@ def main():
         print("Degree-1 coefficients are zero under --remove-degree-1; skipped.")
     elif args.plot_target_degree:
         print(f"Degree-{degree} coefficients...")
-        table, output[f"grace_degree_{degree}_corner.png"] = degree_coefficients(
+        (
+            table,
+            output[f"grace_degree_{degree}_corner.png"],
+            output[f"grace_degree_{degree}_intervals.png"],
+        ) = degree_coefficients(
             degree,
             components,
             prior,

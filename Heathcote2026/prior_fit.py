@@ -82,7 +82,7 @@ BANDS = ((2, 60), (61, 180))
 
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Prior scales through the masks.")
-    parser.add_argument("--lmax", type=int, default=255)
+    parser.add_argument("--lmax", type=int, default=383)
     parser.add_argument("--source-degree", type=int, default=180)
     parser.add_argument("--draws", type=int, default=32)
     parser.add_argument("--seed", type=int, default=1)
@@ -109,7 +109,12 @@ def parse_arguments() -> argparse.Namespace:
         "the source's degrees, and beyond this degree decay faster "
         "(`common.tapered_spectrum`). Zero: no taper, q fixed at EXPONENTS.",
     )
-    parser.add_argument("--taper-order", type=float, default=2.5)
+    parser.add_argument("--taper-order", type=float, default=3.0)
+    parser.add_argument(
+        "--plot-unmasked",
+        action="store_true",
+        help="Also plot each prior's spectrum without its mask.",
+    )
     parser.add_argument(
         "--plot-before",
         action="store_true",
@@ -548,7 +553,7 @@ def main():
             degrees[1:],
             np.sqrt(d["fit_2_60"][1:]),
             color="tab:blue",
-            label="Prior, as its source shows it"
+            label="Prior"
             if single
             else f"Masked field, {d['scales'][0]:.0f} km (fit to degree 60)",
         )
@@ -560,13 +565,14 @@ def main():
                 linestyle="--",
                 label=f"Masked field, {d['scales'][1]:.0f} km (fit to degree {top})",
             )
-        ax.loglog(
-            degrees[1:],
-            np.sqrt(d["unmasked"][1:]),
-            color="tab:blue",
-            linestyle=":",
-            label="The same field without the mask",
-        )
+        if args.plot_unmasked:
+            ax.loglog(
+                degrees[1:],
+                np.sqrt(d["unmasked"][1:]),
+                color="tab:blue",
+                linestyle=":",
+                label="The same field without the mask",
+            )
         if args.plot_before:
             ax.loglog(
                 degrees[1:],

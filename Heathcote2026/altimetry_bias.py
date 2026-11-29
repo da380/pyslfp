@@ -101,6 +101,7 @@ def geocentric_maps(physics, model, data_mm):
         colorbar_kwargs={"label": label},
     )
     style_map(ax, im, label)
+    panel_label(ax, "(c)")
     geocentric_fig = fig
 
     label = "Synthetic Altimetry Data (mm)"

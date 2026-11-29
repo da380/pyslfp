@@ -129,6 +129,11 @@ export VECLIB_MAXIMUM_THREADS="$N_THREADS" # macOS Accelerate
 export NUMEXPR_NUM_THREADS="$N_THREADS"
 
 PAR_ARGS=(--serial-threads "$CPU_BUDGET")
+# SEED=n: every random draw of every script from this seed, so that a run
+# can be repeated exactly; unseeded if not set.
+if [ -n "${SEED:-}" ]; then
+    PAR_ARGS+=(--seed "$SEED")
+fi
 echo "Cores: $PHYSICAL_CORES physical, $LOGICAL_CORES logical; budget $CPU_BUDGET."
 if [ "$PARALLEL" -eq 1 ]; then
     PAR_ARGS+=(--parallel --max-jobs "$MAX_JOBS")
@@ -153,9 +158,11 @@ if [ "$FAST" -ne 0 ]; then
     SPACING="${SPACING:-8.0}"
     echo "Resolution: FAST/TEST mode (lmax=$LMAX, obs_degree=$OBS_DEGREE_VAL, spacing=$SPACING)."
 else
-    # 255 and not 256: the grid has 2 (lmax + 1) rows, 512 against
-    # 514 = 2 x 257, and the transforms cost half as much on the former.
-    LMAX="${LMAX:-255}"
+    # The truncation follows from the prior: less than one per cent of the
+    # pointwise variance of every field lies above it (prior_fit.py prints
+    # the shares). 383 and not 384: the grid has 2 (lmax + 1) rows, 768 =
+    # 2^8 x 3, on which the transforms are fast.
+    LMAX="${LMAX:-383}"
     # Every degree the coefficient errors below cover: cutting the data off
     # lower, where some coefficients still inform, makes the posterior ring.
     OBS_DEGREE_VAL="${OBS_DEGREE_VAL:-96}"
@@ -206,8 +213,7 @@ QOI=(--qoi-rtol 1e-6)
 #
 # The priors of the ice, the water stored on the other land and the
 # manometric sea level have the spectrum (1 + s^2 k)^-q on L^2 as far as
-# their sources go, degree 180, and beyond it decay with the order 2.5 that
-# the space needs (--prior-taper-degree, --prior-taper-order): what a source
+# their sources go, degree 180, and beyond it decay with the order 3 (--prior-taper-degree, --prior-taper-order): what a source
 # shows to its own resolution says nothing of the decay beyond it. The
 # amplitudes are stated in mm (the root mean square over the support of the
 # year-on-year changes of the ESA Earth System Model, 1995 to 2006), and q
@@ -222,7 +228,7 @@ QOI=(--qoi-rtol 1e-6)
 #
 # The ocean's fields are the sterodynamic sea level and the steric height.
 # Their prior is stated on two independent fields: the steric height (EN4's
-# year-on-year changes: 46 mm, 302 km, order 3, with no taper) and the
+# year-on-year changes: 46 mm, 306 km, order 3, with no taper) and the
 # manometric sea level, the ocean's load as a height of water (the Earth
 # System Model's ocean component: 8 mm, fitted as the mass sources are; its
 # scale comes out at the fit's upper bound, so that its spectrum is a power
@@ -244,26 +250,26 @@ OCEAN_PRIOR=(
     --land-water
     --source-order 1.25
     --prior-taper-degree "${PRIOR_TAPER_DEGREE:-180}"
-    --prior-taper-order 2.5
-    --source-reference-degree 255
+    --prior-taper-order 3.0
+    --source-reference-degree 383
     --ice-std-mm 80.0
-    --ice-scale-km "${ICE_SCALE_KM:-548.0}"
-    --ice-prior-order "${ICE_ORDER:-0.79}"
+    --ice-scale-km "${ICE_SCALE_KM:-770.0}"
+    --ice-prior-order "${ICE_ORDER:-0.65}"
     --ice-modulation "${ICE_MODULATION:-margin}"
     --ice-margin-scale-km 180.0
-    --ice-margin-growth "${ICE_MARGIN_GROWTH:-10.2}"
+    --ice-margin-growth "${ICE_MARGIN_GROWTH:-10.3}"
     --land-water-std-mm 65.0
-    --land-water-scale-km "${LAND_WATER_SCALE_KM:-1670.0}"
-    --land-water-prior-order "${LAND_WATER_ORDER:-0.76}"
+    --land-water-scale-km "${LAND_WATER_SCALE_KM:-2253.0}"
+    --land-water-prior-order "${LAND_WATER_ORDER:-0.69}"
     --ocean-prior steric
     --field-order 1.25
     --steric-std-mm 46.0
-    --steric-scale-km "${STERIC_SCALE_KM:-302.0}"
+    --steric-scale-km "${STERIC_SCALE_KM:-306.0}"
     --steric-order 3.0
     --steric-depth-scale-m "${STERIC_DEPTH_SCALE_M:-0.0}"
     --manometric-std-mm 8.0
-    --manometric-scale-km "${MANOMETRIC_SCALE_KM:-5996.0}"
-    --manometric-order "${MANOMETRIC_ORDER:-0.83}"
+    --manometric-scale-km "${MANOMETRIC_SCALE_KM:-5997.0}"
+    --manometric-order "${MANOMETRIC_ORDER:-0.79}"
 )
 
 # Altimetry noise: the same numbers, but joint_inversion prefixes the flags
@@ -273,7 +279,7 @@ OCEAN_PRIOR=(
 # each component of the frame's origin (Ablain et al., 2019; Prandi et al.,
 # 2021). The submitted paper had 2, 0.04, 2000, 0 and 0.
 ALT_NOISE_STD_MM=6.0
-ALT_NOISE_CORR_STD_MM=0.7
+ALT_NOISE_CORR_STD_MM=0.24
 ALT_NOISE_CORR_SCALE_KM=2000.0
 ALT_NOISE_GLOBAL_STD_MM=1.0
 ALT_NOISE_FRAME_STD_MM=0.33
@@ -342,6 +348,18 @@ GRACE_PRIOR=(
     --spacing 8.0
     --ocean-case "$OCEAN_CASE"
 )
+
+# Diagnostics, for reading the covariance figures and not for the paper's
+# results. PRIOR_LESS_DEGREE_ONE=1: the prior conditioned on a direct load
+# with no degree-one part. ISOTROPIC_ERRORS=1: the covariance of GRACE's
+# coefficients replaced by the mean variance of each degree, without stripes.
+if [ "${PRIOR_LESS_DEGREE_ONE:-0}" -ne 0 ]; then
+    OCEAN_PRIOR+=(--prior-less-degree-one)
+fi
+if [ "${ISOTROPIC_ERRORS:-0}" -ne 0 ]; then
+    GRACE_NOISE+=(--isotropic-errors)
+    JOINT_GRACE_NOISE+=(--grace-isotropic-errors)
+fi
 
 # Per-script extras (plot selections, MC sample counts) -- edit to taste.
 # The ${arr[@]+...} expansion below keeps `set -u` happy if you empty one

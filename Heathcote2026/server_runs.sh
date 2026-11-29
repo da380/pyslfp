@@ -138,7 +138,7 @@ production)
     # With the joint experiment's test against truths not drawn from the
     # prior and its low-rank posteriors, unless set otherwise.
     export MISMATCH_YEARS="${MISMATCH_YEARS-2007 2020}"
-    export LOW_RANK="${LOW_RANK-3000 10000}"
+    export LOW_RANK="${LOW_RANK-}"
     stage production keep main all
     ;;
 cases)
@@ -146,7 +146,7 @@ cases)
     ;;
 truncation)
     # shellcheck disable=SC2046
-    stage truncation "$PYTHON" truncation_check.py --degrees 63 127 255 511 \
+    stage truncation "$PYTHON" truncation_check.py --degrees 127 255 383 511 --end-to-end 50 --invert-degree 383 \
         --samples 3 $(joint_options)
     ;;
 *)

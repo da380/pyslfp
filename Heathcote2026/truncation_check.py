@@ -61,6 +61,18 @@ def parse_arguments() -> argparse.Namespace:
         default=joint_inversion.OCEAN_REGION,
         help="Ocean region of the regional decomposition.",
     )
+    extra.add_argument(
+        "--end-to-end",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Also the end-to-end case: N truths drawn at the highest degree, "
+        "their data generated there with noise, and inverted at --invert-degree; "
+        "the errors of the quantities of interest against their stated "
+        "standard deviations.",
+    )
+    extra.add_argument("--invert-degree", type=int, default=255)
+    extra.add_argument("--end-to-end-draws", type=int, default=20)
     own, rest = extra.parse_known_args()
     import sys
 
@@ -71,7 +83,98 @@ def parse_arguments() -> argparse.Namespace:
         own.samples,
         own.region,
     )
+    args.end_to_end, args.invert_degree = own.end_to_end, own.invert_degree
+    args.end_to_end_draws = own.end_to_end_draws
     return args
+
+
+def end_to_end(args, reference, reference_args, prior, physics_at, rng) -> str:
+    """
+    The end-to-end case. Truths are drawn from the prior at the reference's
+    degree, and their data generated there, so that the data hold what the
+    lower degree cannot represent; noise is added, and the joint inversion
+    is made at --invert-degree, with that degree's grids, masks and prior.
+    The error of each quantity of interest, the estimate at the lower degree
+    less the truth's value at the reference's, is set against the standard
+    deviation the inversion states. If the truncation is adequate the ratios
+    are one, as for truths and data made at the degree of the inversion.
+    """
+    import pygeoinf as inf
+
+    top, degree = args.degrees[-1], args.invert_degree
+    physics, local, _ = physics_at(degree, reference.points)
+    low_prior, calib = common.ocean_prior(physics, local, rng)
+    alt_parts = {}
+    alt_noise, alt_local = common.altimetry_noise(
+        physics,
+        args.prior_order,
+        calib=calib,
+        parts=alt_parts,
+        **common.altimetry_noise_options(local, "alt_"),
+    )
+    grace_noise, grace_info = common.joint_grace_noise(
+        physics, calib["derived_stds"]["ice_std"], args.prior_order, local
+    )
+    joint = physics.joint(local)
+    noise = inf.GaussianMeasure.from_product(
+        [alt_noise, grace_noise], domain=joint.codomain
+    )
+    gia = None
+    if args.gia_years > 0.0:
+        gia = common.ocean_gia_error(physics, local, grace=True)
+        noise = noise + gia
+    preconditioner = common.block_preconditioner(
+        "joint",
+        physics,
+        local,
+        low_prior,
+        calib,
+        alt_local=alt_local,
+        alt_parts=alt_parts,
+        grace_noise=grace_noise,
+        grace_matrix=grace_info.get("covariance"),
+        gia=gia,
+        rng=rng,
+    )
+    inversion = inf.LinearGaussianInversion(
+        inf.LinearForwardProblem(joint, error=noise), low_prior
+    ).with_solver(inf.CGSolver(rtol=args.qoi_rtol, preconditioner=preconditioner))
+    setup, mm = physics.setup, physics.scale_mm
+    stacked = inf.ColumnLinearOperator(
+        [
+            setup.gmsl(physics.fingerprint) * mm,
+            setup.gmsl_split * mm,
+            physics.regional_decomposition(args.region),
+        ]
+    )
+    target = stacked.codomain.coordinate_projection() @ stacked
+    matrix = (target @ inversion.kalman_operator).matrix(form="components", by="rows")
+    posterior = inf.GaussianMeasure(low_prior.domain, covariance=inversion.covariance)
+    stds = common.standard_deviations(common.dense(posterior, target))
+
+    names, true_values = quantities(reference, args.region)
+    forward = reference.joint(reference_args)
+    space = joint.codomain
+    errors = []
+    for _ in range(args.end_to_end):
+        truth = prior.sample(rng=rng)
+        clean = space.to_components(forward(truth))
+        value = true_values(truth)
+        for _ in range(args.end_to_end_draws):
+            data = clean + space.to_components(noise.sample(rng=rng))
+            errors.append(matrix @ data - value)
+    errors = np.array(errors)
+    lines = [
+        "",
+        f"End to end: {args.end_to_end} truths drawn at degree {top}, data generated "
+        f"there, {args.end_to_end_draws} draws of the noise each, inverted at degree "
+        f"{degree} (joint inversion). Values in mm.",
+        f"{'':<12}{'stated std':>12}{'rms error':>12}{'ratio':>10}",
+    ]
+    for i, name in enumerate(names):
+        rms = float(np.sqrt(np.mean(errors[:, i] ** 2)))
+        lines.append(f"{name:<12}{stds[i]:>12.4f}{rms:>12.4f}{rms / stds[i]:>10.3f}")
+    return "\n".join(lines)
 
 
 def quantities(physics, region: str):
@@ -223,6 +326,9 @@ def main():
             for name, value in zip(names, np.sqrt(np.mean(values**2, axis=0)))
         )
     )
+    if args.end_to_end > 0:
+        print("\nThe end-to-end case...", flush=True)
+        lines.append(end_to_end(args, reference, reference_args, prior, physics_at, rng))
     text = "\n".join(lines)
     print("\n" + text)
     with open(METRICS_FILE, "a") as handle:

@@ -117,7 +117,7 @@ OCEAN_CASES = {
 # the case "removed", as fitted to the error series with the taper
 # (--prior-taper-degree); without the taper the scale above at
 # --manometric-order.
-REMOVED_TAPERED = (529.0, 1.28)
+REMOVED_TAPERED = (663.0, 1.15)
 
 # The fields of the three-field GRACE model beside the ice sheets: the water
 # stored on the land that carries no ice sheet, and the ocean's own load, both
@@ -205,6 +205,13 @@ def add_coefficient_error_arguments(parser: argparse.ArgumentParser) -> None:
         type=float,
         default=1.0,
         help="A factor on the standard deviations of --coefficient-errors.",
+    )
+    parser.add_argument(
+        "--isotropic-errors",
+        action="store_true",
+        help="A diagnostic: replace the covariance of --coefficient-errors by a "
+        "diagonal one with, at each degree, the mean of its variances there. "
+        "The noise is then rotationally invariant, with no stripes.",
     )
 
 
@@ -472,6 +479,13 @@ def add_ocean_arguments(
     parser.add_argument("--prior-order", type=float, default=3.0)
     parser.add_argument("--prior-shift", type=float, default=0.0)
     parser.add_argument(
+        "--prior-less-degree-one",
+        action="store_true",
+        help="A diagnostic: condition the prior on the degree-one coefficients "
+        "of the direct load being zero. The tables of sensitivity by field are "
+        "then not available.",
+    )
+    parser.add_argument(
         "--ocean-prior",
         choices=("coupled", "steric"),
         default="coupled",
@@ -551,7 +565,7 @@ def add_altimetry_noise_arguments(
     parser.add_argument(
         f"--{prefix}noise-corr-std-mm",
         type=float,
-        default=0.7,
+        default=0.24,
         help="Pointwise std of the large-scale correlated error, mm; zero "
         "leaves it out.",
     )
@@ -722,6 +736,11 @@ def add_joint_grace_noise_arguments(parser: argparse.ArgumentParser) -> None:
         type=float,
         default=1.0,
         help="A factor on the standard deviations of --grace-coefficient-errors.",
+    )
+    parser.add_argument(
+        "--grace-isotropic-errors",
+        action="store_true",
+        help="A diagnostic: as --isotropic-errors of the GRACE scripts.",
     )
     parser.add_argument(
         "--grace-floor-std-mm",
@@ -3075,6 +3094,19 @@ def ocean_prior(
         "derived_stds": derived,
         "independent": record,
     }
+    if getattr(args, "prior_less_degree_one", False):
+        # Three constraints on the model: the degree-one coefficients of its
+        # direct load. The prior is no longer the image of the independent
+        # fields, so their record is withdrawn.
+        load_space = setup.load_space
+        degree_one = (
+            load_space.coefficient_operator(lmax=1, lmin=1) @ setup.load_operator
+        )
+        prior = prior.condition(
+            degree_one, np.zeros(degree_one.codomain.dim), definite=True
+        )
+        calib["independent"] = None
+        print("Prior conditioned on a direct load with no degree-one part.")
     return shifted(prior, args.prior_shift, rng), calib
 
 
@@ -3596,6 +3628,16 @@ def grace_coefficient_noise(
     # The pointwise std of the formal errors as a load: against a white load
     # of 1 mm, the mean over the coefficients of the ratio of variances.
     white = white_load_variance(state, load_space, args)
+    if getattr(args, "isotropic_errors", False) or getattr(
+        args, "grace_isotropic_errors", False
+    ):
+        degrees, _ = wmb._observed_labels()
+        variances_ = np.diag(covariance).copy()
+        for degree in np.unique(degrees):
+            at = degrees == degree
+            variances_[at] = variances_[at].mean()
+        covariance = np.diag(variances_)
+        print("GRACE coefficient errors made isotropic: the mean variance of each degree.")
     relative = np.diag(covariance) / white
     formal_std, best_std = np.sqrt(np.mean(relative)), np.sqrt(np.min(relative))
     if floor_std_mm > 0.0:
@@ -4198,6 +4240,7 @@ def block_preconditioner(
     blocks = []
     if use_alt:
         if "altimetry" not in cache:
+            start = time.perf_counter()
             cache["altimetry"] = altimetry_block(
                 physics,
                 args,
@@ -4205,6 +4248,10 @@ def block_preconditioner(
                 alt_local,
                 args.cutoff_km,
                 neighbours=getattr(args, "altimetry_neighbours", 0),
+            )
+            print(
+                f"  altimetry block built in {time.perf_counter() - start:.1f} s",
+                flush=True,
             )
         blocks.append(cache["altimetry"])
     if use_grace:
@@ -4216,6 +4263,7 @@ def block_preconditioner(
                 "applications of the normal operator...",
                 flush=True,
             )
+            start = time.perf_counter()
             cache["grace"] = exact_preconditioner(
                 physics.grace(args),
                 prior,
@@ -4223,6 +4271,10 @@ def block_preconditioner(
                 noise_matrix=grace_matrix,
                 n_jobs=jobs(args),
                 rank=rank,
+            )
+            print(
+                f"  GRACE block built in {time.perf_counter() - start:.1f} s",
+                flush=True,
             )
         blocks.append(cache["grace"])
     if len(blocks) == 1:
@@ -4581,8 +4633,13 @@ def solve_posterior(inversion, data, preconditioner, /, *, rtol, qoi_rtol):
     callback = inf.ProgressCallback(report=print)
     solver = inf.CGSolver(callback=callback, rtol=rtol, preconditioner=preconditioner)
     estimator = inversion.with_solver(solver)
+    start = time.perf_counter()
     posterior = estimator(data)
-    print(f"Solution reached in {callback.iterations} iterations.")
+    print(
+        f"Solution reached in {callback.iterations} iterations, "
+        f"{time.perf_counter() - start:.1f} s.",
+        flush=True,
+    )
     # The data against what the prior and the noise predict for them: the
     # squared misfit is chi-squared on the number of data when the two
     # describe the data, so it tests the consistency of the experiment.
@@ -4935,10 +4992,12 @@ def ocean_prior_sensitivity(
     *,
     case: str = "",
     sizes: bool = True,
+    more_regions: Sequence[str] = (),
 ) -> str:
     """The tables of `posterior_sensitivity` for the quantities of the ocean
     experiments: the GMSL change, its barystatic and steric parts, and the
-    three parts of the mean sea level change of `region`; and, with `sizes`,
+    three parts of the mean sea level change of `region` and of each of
+    `more_regions`; and, with `sizes`,
     the table of `prior_perturbation_sizes`. `case` heads the tables. Empty for a prior
     that is not built from independent fields."""
     independent = calib["independent"]
@@ -4958,6 +5017,13 @@ def ocean_prior_sensitivity(
             physics.regional_decomposition(region),
             ["SSLC", "DMSLC", "BMSLC"],
         ),
+    ) + tuple(
+        (
+            f"parts of the {other} mean sea level change (mm)",
+            physics.regional_decomposition(other),
+            ["SSLC", "DMSLC", "BMSLC"],
+        )
+        for other in more_regions
     )
     text = "".join(
         posterior_sensitivity(

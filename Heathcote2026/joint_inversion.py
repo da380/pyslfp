@@ -1072,6 +1072,11 @@ def main():
                     calib,
                     OCEAN_REGION,
                     case=name,
+                    # Every quantity the test against truths not drawn from
+                    # the prior scores, for the joint inversion.
+                    more_regions=[r for r in MISMATCH_REGIONS if r != OCEAN_REGION]
+                    if case == "joint" and args.mismatch_years is not None
+                    else (),
                     sizes=case == list(CASES)[-1],
                 ),
             )

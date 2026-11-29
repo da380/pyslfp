@@ -248,11 +248,10 @@ def true_loads(state, years, ocean="O", share=1.0, mean="kept"):
 
 def truth_maps(state, label, truth, wmb, mean, std=None):
     """One true load and its two estimates from one draw of the noise, in mm
-    EWT: above, the load, WMB's filtered estimate and the posterior mean;
-    below, the pointwise posterior standard deviation (left empty without
-    `std`) and the two estimates' errors. The load maps and the error maps
-    share the colour scale of the truth and the posterior mean, at the value
-    that all but a two-hundredth of the grid lies within."""
+    EWT: the load, WMB's filtered estimate, the posterior mean and the
+    pointwise posterior standard deviation (left empty without `std`). The
+    load maps share the colour scale of the truth and the posterior mean,
+    at the value that all but a two-hundredth of the grid lies within."""
 
     def extent(field):
         return float(np.percentile(np.abs(field.data), 99.5))
@@ -271,10 +270,8 @@ def truth_maps(state, label, truth, wmb, mean, std=None):
             if std is None
             else {"vmin": 0.0, "vmax": extent(std), "cmap": "Blues"},
         ),
-        (wmb - truth, "WMB estimate less the truth", "Error (mm EWT)", loads),
-        (mean - truth, "Posterior mean less the truth", "Error (mm EWT)", loads),
     ]
-    fig, axes = sl.subplots(2, 3, figsize=(27, 12), gridspec_kw={"hspace": 0.10})
+    fig, axes = sl.subplots(2, 2, figsize=(18, 12), gridspec_kw={"hspace": 0.10})
     for ax, (field, title, colour_label, style) in zip(axes.flat, panels):
         if field is None:
             ax.set_axis_off()

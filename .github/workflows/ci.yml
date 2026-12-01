@@ -2,17 +2,17 @@ name: CI
 
 on:
   # Runs on pull requests into main, so that a failing change is never merged
-  # and main is always in a working state. The suite is run locally (the
-  # pre-push hook) before work goes to develop, so runs on develop pushes, or on
-  # main after a merge, would repeat the same checks.
+  # and main is always in a working state. A pull request into main is also the
+  # gate before a release (see CONTRIBUTING.md), so it runs the slow tests as
+  # well as the fast suite, and the commit these checks pass is the commit that
+  # is published. The fast suite is run locally (the pre-push hook) before work
+  # goes to develop, so runs on develop pushes, or on main after a merge, would
+  # repeat the same checks.
   pull_request:
     branches: [main]
-  # The slow tests are excluded from the pull request runs; `full-tests` picks
-  # them up, and is run on demand from the Actions tab.
+  # The whole of CI, slow tests included, on any branch, from the Actions tab
+  # or with `gh workflow run ci.yml --ref <branch>`.
   workflow_dispatch:
-  # The release workflow (publish.yml) calls this one on the tagged code and
-  # publishes only if every job passes, `full-tests` included.
-  workflow_call:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -146,12 +146,11 @@ jobs:
   # network) and run every tutorial script: several hundred megabytes and tens
   # of minutes, which is why they are deselected by default.
   #
-  # They run on every release, through the release workflow, which inherits
-  # the `release` event, and by hand from Actions -> CI -> Run workflow, which
-  # is worth doing after a change to the regions, ice or tide gauge code.
+  # They run on every pull request into main, the last check before a release,
+  # and by hand from Actions -> CI -> Run workflow, which is worth doing on a
+  # branch after a change to the regions, ice or tide gauge code.
   full-tests:
     name: Full test suite (including slow)
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'release'
     runs-on: ubuntu-latest
 
     steps:

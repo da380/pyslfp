@@ -1,0 +1,5 @@
+# The owner of every file. The "default" ruleset on main requires a code
+# owner's approval, so a pull request into main needs this approval and no
+# other collaborator's counts in its place. The file takes effect from the
+# copy on main.
+* @da380

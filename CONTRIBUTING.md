@@ -138,9 +138,8 @@ request is the commit that is published.
 On `develop`, before opening the pull request into `main` (or as a last commit
 on it):
 
-- set the new version in `pyproject.toml`, and the same number as the fallback
-  `__version__` in `pyslfp/__init__.py`, which a source tree that is not
-  installed reports;
+- set the new version in `pyproject.toml`, the one place it is set
+  (`pyslfp.__version__` reads it from the installed package);
 - add the release's section to `docs/source/changes.rst`, which holds the full
   notes;
 - if a dependency's minimum has moved, update the lock file for that package
@@ -212,8 +211,7 @@ once). The GitHub notes go in a file outside the repository, here
 ```bash
 # 1. Set the version, with its notes, and push
 poetry version X.Y.Z                 # or edit pyproject.toml
-#    By hand: the same number as the fallback __version__ in
-#    pyslfp/__init__.py, and the release's section in docs/source/changes.rst
+#    By hand: the release's section in docs/source/changes.rst
 git commit -am "Version X.Y.Z with its release notes"
 git push
 

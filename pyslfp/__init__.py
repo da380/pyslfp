@@ -62,8 +62,12 @@ from . import viscoelastic
 # ---------------------------------------------------------------------------
 try:
     __version__ = _version("pyslfp")
-except PackageNotFoundError:  # a source tree that is not installed
-    __version__ = "4.3.1"
+except PackageNotFoundError:
+    # A source tree that is not installed has no version of its own: the
+    # version is set in pyproject.toml alone and reaches the package through
+    # the installed metadata. "0+unknown" is a valid version that sorts below
+    # every release.
+    __version__ = "0+unknown"
 
 __all__ = [
     "__version__",

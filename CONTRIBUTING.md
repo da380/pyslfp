@@ -163,18 +163,6 @@ own pull requests go through the admin bypass, which waives the review but not
 the checks. When they pass, merge the pull request into `main`; a merge commit
 is the only method allowed.
 
-After the merge, bring `develop` level with `main`, so that the next pull
-request starts up to date:
-
-```bash
-git checkout develop
-git pull --ff-only origin main
-git push origin develop
-```
-
-If `develop` has moved on since the pull request was merged, the fast-forward
-is refused; merge `main` into it instead (`git pull origin main`).
-
 ### 3. Publish the release on GitHub
 
 Merging does not publish the package. Publishing a GitHub release does, through
@@ -198,3 +186,60 @@ does not let a version be uploaded twice, which is why the check comes first.
 Delete the release and its tag (`gh release delete vX.Y.Z --cleanup-tag`) and
 create it again with the right tag; if it is the version in `pyproject.toml`
 that is wrong, correct it through a pull request into `main` first.
+
+### 4. Bring `develop` up to `main`
+
+The merge commit is on `main` alone. The "checks" ruleset requires a pull
+request's branch to be up to date with `main`, so fast-forward `develop` to it
+before the next commit there:
+
+```bash
+git checkout develop
+git fetch origin
+git merge --ff-only origin/main
+git push
+```
+
+If `develop` has moved on since the pull request was merged, the fast-forward
+is refused; merge `main` into it instead (`git merge origin/main`).
+
+### The whole release with `gh`
+
+The steps above as commands, from a clean `develop` (with `gh auth login` done
+once). The GitHub notes go in a file outside the repository, here
+`../notes.md`, so that they are not committed.
+
+```bash
+# 1. Set the version, with its notes, and push
+poetry version X.Y.Z                 # or edit pyproject.toml
+#    By hand: the same number as the fallback __version__ in
+#    pyslfp/__init__.py, and the release's section in docs/source/changes.rst
+git commit -am "Version X.Y.Z with its release notes"
+git push
+
+# 2. Open the pull request and wait for its checks (about twenty minutes,
+#    most of it the full suite)
+gh pr create --base main --head develop --title "Release X.Y.Z" --fill
+gh pr checks <number> --watch
+
+#    A job that fails without running ("not acquired by Runner", which
+#    macOS runners do when GitHub is short of them) needs only a re-run;
+#    the run's number is in the check's link
+gh run rerun <run-id> --failed
+
+#    Merge as a merge commit. The "default" ruleset asks for a code owner's
+#    approval and GitHub does not let an author approve their own pull
+#    request; an administrator merges past that with --admin, which the
+#    "checks" ruleset does not allow past a failing check
+gh pr merge <number> --merge --admin
+
+# 3. Publish, and watch the upload
+gh release create vX.Y.Z --target main --title vX.Y.Z --notes-file ../notes.md
+gh run list --workflow publish.yml --limit 1
+gh run watch <run-id>
+poetry run python -m pip index versions pyslfp   # PyPI's page can lag
+
+# 4. Bring develop up to main
+git checkout develop && git fetch origin
+git merge --ff-only origin/main && git push
+```

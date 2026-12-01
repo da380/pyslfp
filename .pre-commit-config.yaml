@@ -72,8 +72,8 @@ repos:
   #
   # This runs the default selection, which pyproject.toml's `addopts` narrows to
   # `-m 'not slow'`. The slow tests are covered by the `full-tests` job in CI,
-  # which is run on demand, and can be run here by hand with
-  # `poetry run pytest -m slow`.
+  # which runs on every pull request into main and on demand, and can be run
+  # here by hand with `poetry run pytest -m slow`.
   - repo: local
     hooks:
       - id: pytest

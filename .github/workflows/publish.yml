@@ -1,5 +1,10 @@
 name: Release
 
+# Publishing a GitHub release builds the package and uploads it to PyPI. The
+# tests are not run again here. The release is tagged on main, main moves only
+# by pull requests, and CI ran the whole suite, slow tests included, on each
+# one before it was merged: the commit those checks passed is the commit
+# published (see CONTRIBUTING.md).
 on:
   release:
     types: [published]
@@ -9,11 +14,10 @@ permissions:
 
 jobs:
   # The release tag and the version in pyproject.toml are set by hand, in two
-  # different places, several steps apart (see CONTRIBUTING.md). If they
-  # disagree, PyPI accepts whatever pyproject says and the tag then points at
-  # something that was never published under that name. PyPI does not allow a
-  # version to be re-uploaded, so this is checked first, before the tests spend
-  # their time on a release that could not be published anyway.
+  # different places (see CONTRIBUTING.md). If they disagree, PyPI accepts
+  # whatever pyproject says and the tag then points at something that was never
+  # published under that name. PyPI does not allow a version to be re-uploaded,
+  # so this is checked before anything is built.
   version:
     name: Tag matches version
     runs-on: ubuntu-latest
@@ -39,17 +43,9 @@ jobs:
           fi
           echo "Tag and version agree on ${version}."
 
-  # The whole of CI on the tagged code: linting, the fast suite on all three
-  # platforms, the documentation build, and the slow tests, which the `release`
-  # event switches on. Nothing is published unless every job passes.
-  tests:
-    name: Tests
-    needs: version
-    uses: ./.github/workflows/ci.yml
-
   publish:
     name: Publish to PyPI
-    needs: tests
+    needs: version
     runs-on: ubuntu-latest
 
     steps:

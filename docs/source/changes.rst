@@ -1,3 +1,27 @@
+Changes in 4.3.1
+================
+
+The move to planetmodel 3. No signature changes and no changed results. The
+minimum versions are ``planetmodel>=3.0.0``, which replaces 2.x, and
+``pygeoinf>=2.5.1``, the release of pygeoinf that requires planetmodel 3.
+
+
+Other
+-----
+
+- planetmodel 3 keeps every model in its model file, and a text deck is an
+  import and an export rather than a kind of model. Its deck model types
+  (``MineosModel`` and the Maxwell, prony and burgers decks) are removed:
+  code that builds a model from a deck to pass to ``pyslfp`` reads the deck
+  with ``planetmodel.read_deck`` and makes the model with
+  ``planetmodel.model_from_deck``. None of the names planetmodel 3 changes or
+  removes are used inside ``pyslfp``, and the Love numbers computed from PREM
+  agree with the shipped table to rounding.
+- pygeoinf 2.5.1 raises the default iteration cap of its iterative solvers
+  from twice the dimension of the space to four times. A solve that converged
+  under the old cap gives the same result.
+
+
 Changes in 4.3
 ==============
 

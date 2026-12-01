@@ -31,17 +31,28 @@ poetry run pytest -m slow     # only the slow tests
 poetry run pytest -m ""       # everything
 ```
 
-The slow tests are the ones that read the real datasets from Zenodo: the ICE-NG
+The slow tests are the ones that read the real datasets from Zenodo (the ICE-NG
 histories, the IHO seas and HydroBASINS shapefiles, the GLOSS tide gauge
-network. They are deselected by default because the first run downloads several
-hundred megabytes. CI runs the fast suite on every pull request into `main`, and
-again whenever the pull request's branch is pushed to; a pull request is merged
+network) and run every tutorial script. They are deselected by default because
+the first run downloads several hundred megabytes.
+
+CI runs on every pull request into `main`, and again whenever the pull
+request's branch is pushed to: the lint, the fast suite on Linux, Windows and
+macOS, the documentation build, and the whole suite, slow tests included, on
+Linux (the `full-tests` job). A pull request into `main` is the last check
+before a release, which is why it runs the slow tests too, and it is merged
 only once it passes, so `main` is always in a working state. CI does not run on
 pushes to `develop`, so run the suite locally before pushing (the pre-push hook
-does). The whole suite, slow tests included, is the `full-tests` job. It runs
-automatically on every release (see below), and on demand from the Actions tab
-(Actions -> CI -> Run workflow) on any branch, which is worth doing after a
-change to the regions, ice or tide gauge code.
+runs the fast suite). The whole of CI can also be run on any branch by hand
+(`gh workflow run ci.yml --ref <branch>`, or Actions -> CI -> Run workflow),
+which is worth doing after a change to the regions, ice or tide gauge code.
+
+CI tests the locked environment. A second workflow, `newest.yml`, runs the fast
+suite on Linux with every dependency raised to the newest version the pins in
+`pyproject.toml` admit. It runs on the same pull requests, and weekly, so that
+an upstream release that breaks the package (a new pygeoinf or planetmodel,
+say) shows there before a fresh `pip install pyslfp` meets it. When it fails
+and CI passes, the cause is upstream: fix or pin, then relock.
 
 Note that `test_iceng_real_data_integration` is guarded by a `skipif` that looks
 for the ICE-7G directory when the module is imported. On a machine that has
@@ -118,72 +129,72 @@ updating.
 
 ## Release process
 
-This outlines the steps to publish a new version of `pyslfp` to PyPI.
+A release is the pull request that brings `develop` into `main` with the new
+version in it, followed by a GitHub release. The commit CI passes on the pull
+request is the commit that is published.
 
-### Prerequisites
+### 1. Set the version in the pull request
 
-- All code changes for the new version have been merged into `main`.
-- `main` is stable and its pull request checks have passed. The slow tests need
-  not be run by hand: the release runs them before anything is published.
+On `develop`, before opening the pull request into `main` (or as a last commit
+on it):
 
-### 1. Create a version bump pull request
+- set the new version in `pyproject.toml`, and the same number as the fallback
+  `__version__` in `pyslfp/__init__.py`, which a source tree that is not
+  installed reports;
+- add the release's section to `docs/source/changes.rst`, which holds the full
+  notes;
+- if a dependency's minimum has moved, update the lock file for that package
+  alone.
 
-The version number in `pyproject.toml` is updated in its own branch and pull
-request.
+A patch release (`Z`) fixes or adjusts without adding to the public interface; a
+minor release (`Y`) adds to it; a major release (`X`) changes or removes
+something that code using the library may rely on, and `changes.rst` gives each
+such change with what replaces it. A pull request into `main` that is not a
+release, a fix to the README say, leaves the version alone.
 
-1.  **Create a branch** from `main`:
-    ```bash
-    git checkout main
-    git pull origin main
-    git checkout -b release/vX.Y.Z  # Replace X.Y.Z with the new version
-    ```
+### 2. Let the checks pass, and merge
 
-2.  **Update the version number** in `pyproject.toml`:
-    ```toml
-    [project]
-    name = "pyslfp"
-    version = "X.Y.Z"  # Change this line
-    # ...
-    ```
+The pull request runs the whole of CI: the lint, the fast suite on Linux,
+Windows and macOS, the documentation build and the full suite, slow tests
+included, and the newest-dependencies workflow. The rulesets on `main` require
+every one of these checks to pass on a branch that is up to date with `main`,
+and the approval of the code owner named in `.github/CODEOWNERS`. The owner's
+own pull requests go through the admin bypass, which waives the review but not
+the checks. When they pass, merge the pull request into `main`; a merge commit
+is the only method allowed.
 
-3.  **Commit and push**:
-    ```bash
-    git add pyproject.toml
-    git commit -m "Bump version to X.Y.Z"
-    git push origin release/vX.Y.Z
-    ```
+After the merge, bring `develop` level with `main`, so that the next pull
+request starts up to date:
 
-4.  **Open a pull request** from `release/vX.Y.Z` to `main`, titled "Release vX.Y.Z".
+```bash
+git checkout develop
+git pull --ff-only origin main
+git push origin develop
+```
 
-### 2. Review and merge
-
-- The pull request triggers the CI workflow.
-- Once the checks have passed and the pull request is approved, merge it into `main`.
+If `develop` has moved on since the pull request was merged, the fast-forward
+is refused; merge `main` into it instead (`git pull origin main`).
 
 ### 3. Publish the release on GitHub
 
-Merging does **not** publish the package. Creating a GitHub Release is what
-triggers the release workflow, `publish.yml`.
+Merging does not publish the package. Publishing a GitHub release does, through
+`publish.yml`, which checks that the tag matches the version in
+`pyproject.toml`, builds the package and uploads it to PyPI:
 
-1.  **Go to the repository homepage** on GitHub.
-2.  **Click "Releases"** in the right-hand sidebar.
-3.  **Click "Draft a new release"**.
-4.  **Create a tag:** type the new version as `vX.Y.Z` and choose
-    "Create new tag: vX.Y.Z on publish". The tag must match the version in
-    `pyproject.toml`; `publish.yml` checks this and fails the release if it does
-    not, because PyPI will not let a version be re-uploaded once it is wrong.
-5.  **Target `main`.**
-6.  **Add a release title:** the tag name, `vX.Y.Z`.
-7.  **Write release notes** summarising the changes.
-8.  **Click "Publish release"**.
+```bash
+gh release create vX.Y.Z --target main --title vX.Y.Z --notes-file notes.md
+```
 
-The release workflow then checks that the tag matches the version, runs the
-whole of CI on the tagged code (linting, the fast suite on all three platforms,
-the documentation build and the slow tests), and only if every job passes
-builds the package and uploads it to PyPI. The `Release` badge in the README
-shows the outcome of the latest release.
+`notes.md` is a short account of the release (its main additions and changes,
+and the minimum versions of its dependencies where they moved), ending with a
+link to the full notes, <https://pyslfp.readthedocs.io/en/stable/changes.html>.
+On GitHub the same is "Releases", then "Draft a new release": create the tag
+`vX.Y.Z` on `main`, title it `vX.Y.Z`, write the notes, and publish. The
+`Release` badge in the README shows the outcome of the latest release.
 
-If a check fails, nothing has reached PyPI, so the version number is still free.
-Delete the GitHub release and its tag (`git push --delete origin vX.Y.Z`), fix
-the problem through a pull request into `main` as usual, and publish the release
-again with the same tag.
+If the tag and the version disagree, the release stops before anything is
+built, so nothing has reached PyPI and the version number is still free. PyPI
+does not let a version be uploaded twice, which is why the check comes first.
+Delete the release and its tag (`gh release delete vX.Y.Z --cleanup-tag`) and
+create it again with the right tag; if it is the version in `pyproject.toml`
+that is wrong, correct it through a pull request into `main` first.

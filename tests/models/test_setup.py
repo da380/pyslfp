@@ -62,7 +62,8 @@ def field_space(state):
 
 @pytest.fixture(scope="module")
 def three(state, load_space, field_space):
-    """The ice + eta + delta rho space of the Heathcote2026 scripts."""
+    """The ice + eta + delta rho space of the scripts of Heathcote et al.
+    (2026) as first submitted."""
     return ModelSetup(
         state,
         [
@@ -230,9 +231,9 @@ def test_assembled_operators_pass_the_checks(which, request):
 def test_three_component_space_reproduces_the_hand_built_operators(
     three, state, load_space, field_space
 ):
-    """The operators the Heathcote2026 scripts build by hand for their
-    ice + eta + delta rho space, rebuilt from the same pieces, agree with
-    the assembled ones.
+    """The operators that the scripts of Heathcote et al. (2026) built by
+    hand for their ice + eta + delta rho space, rebuilt from the same pieces,
+    agree with the assembled ones.
 
     The scripts mask the ice by composing the ice load with the ice
     projection. That composition has the right forward map, but its

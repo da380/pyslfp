@@ -1,3 +1,55 @@
+Changes in 4.3.2
+================
+
+A fix to the masks and outlines of the Antarctic drainage basins that cross
+the antimeridian or contain the South Pole. No signature changes. Every
+package that ``pyslfp`` imports is now a declared dependency.
+
+
+Changed results
+---------------
+
+**The IMBIE basins about the South Pole.** The IMBIE basins are drawn in
+polar stereographic coordinates, and were converted to longitude and latitude
+vertex by vertex before being masked. E-Ep, which crosses the antimeridian,
+then had an outline that crossed itself, and its mask held the complement of
+the basin in longitude from 84S to its southern edge; Jpp-K, which contains
+the South Pole, lost a cap south of about 88S. Grid points near the pole fell
+in two basins or in none. The masks are now computed in the coordinates the
+basins are drawn in, and every grid point in the ice sheet lies in exactly
+one basin.
+
+The masks of E-Ep and Jpp-K change, and with them ``imbie_ant_projection``,
+``imbie_ant_load``, ``get_projection`` and ``grouped_ice_projections`` for any
+region or group that holds either basin. B-C, A-Ap, J-Jpp and Ep-F gain or
+lose a point or two on their boundaries, whose edges are now straight in the
+projection they were drawn in. The Greenland basins of Mouginot et al., masked
+in the same way, give the same masks as before.
+
+**Outlines.** ``plot_imbie_ant_boundaries`` and ``plot_mouginot_grl_boundaries``
+draw the basins from their polar stereographic coordinates, so E-Ep and Jpp-K
+are drawn whole. The ``regionmask`` regions of ``imbie_ant_regions`` and
+``mouginot_grl_regions`` hold the basins in longitude and latitude with their
+edges divided into segments of at most 10 km, E-Ep cut at the antimeridian
+and Jpp-K closed round the pole, in place of outlines converted vertex by
+vertex. Their masks agree with ``imbie_ant_projection`` and
+``mouginot_grl_projection`` but for points on the boundaries.
+
+
+Other
+-----
+
+- A region that holds no grid points at the model's resolution gives a
+  warning that it holds none, from whichever dataset it comes. Its mask was
+  empty without a warning before.
+- Eight packages that ``pyslfp`` imports, and that were installed only
+  because other dependencies require them, are declared:
+  ``geopandas>=1.0.0``, ``pyproj>=3.3.1``, ``shapely>=2.1.0``,
+  ``xarray>=2024.7.0``, ``requests>=2.25.0``, ``urllib3>=1.26.0``,
+  ``tqdm>=4.1.0`` and ``joblib>=1.5.3``. The versions the lock file holds
+  are unchanged.
+
+
 Changes in 4.3.1
 ================
 

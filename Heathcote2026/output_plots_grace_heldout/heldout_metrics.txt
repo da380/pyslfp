@@ -1,0 +1,107 @@
+Run: grace_heldout.py, 2026-11-20T18:07:52, pyslfp 3.0.0 (commit 8dcd095 with local changes)
+Settings:
+  --corrections-scale-km 2000.0
+  --corrections-std-mm 1.0
+  --gia-lmax None
+  --gia-scale 1.0
+  --gia-years 1.0
+  --grace-convention stokes
+  --held-out 5
+  --lmax 64
+  --map-field -1
+  --max-jobs 4
+  --min-prior-order 1.05
+  --modulate None
+  --modulation-scale-km 300.0
+  --noise-order 2.0
+  --noise-polar-ratio 0.5
+  --noise-scale-km 300.0
+  --noise-std-map None
+  --noise-std-mm 5.0
+  --noise-std-variable uncertainty
+  --obs-degree 30
+  --parallel True
+  --plot-maps False
+  --prior-mean False
+  --qoi-rtol 1e-06
+  --seed None
+  --serial-threads None
+  --smoothing-scale-km 500.0
+  --truth confined
+
+Held-out test: loads of the ESA Earth System Model
+Held-out changes: 2002, 2003, 2004, 2005, 2006
+All values in mm EWT. 'stated std' is the standard deviation the estimator reports: the posterior's, or WMB's propagated noise.
+
+Prior fitted to the training loads
+------------------------------------------------------------------------
+field            order  scale (km)    std on support   rms of mean   (mm EWT)
+ice_sheets        1.05         253              72.0           0.0
+land_water        1.13         564              61.3           0.0
+ocean             1.16        1765               8.3           0.0
+
+Prior std of the quantities: GRL (S Basin) 10.05, WAIS 11.82, Gulf of Mexico 10.05, GBM basin 19.17, (1,0) 7.21, (1,1) 6.85, (1,-1) 6.86
+
+Bayesian estimates
+==================================================================================================================
+                 GRL (S Basin)          WAISGulf of Mexico     GBM basin         (1,0)         (1,1)        (1,-1)
+------------------------------------------------------------------------------------------------------------------
+truth 2002             -25.708       -11.210        17.323       -12.671        -2.684        -6.403       -12.464
+error 2002               5.329         1.586        -3.034         3.705         0.627         6.992         6.399
+truth 2003             -17.240        -3.066        11.171        27.064        -1.574         3.796         9.587
+error 2003              17.144         5.095        -2.261        -0.111         3.118        -2.530        -3.961
+truth 2004             -35.903       -19.321         0.252       -18.165         6.212         1.066        -7.099
+error 2004               6.364         6.027        -0.391         3.420         0.946         2.623         1.510
+truth 2005             -29.347       -11.453         0.473       -31.146        -0.299       -10.780        -5.926
+error 2005               1.742        -1.502         0.948         2.640         1.845         3.723         3.077
+truth 2006             -36.941       -12.517       -12.739       -27.789        -1.755         6.829         5.986
+error 2006               4.340         6.126         0.972        -4.521        -5.418        -4.884       -10.050
+------------------------------------------------------------------------------------------------------------------
+truth rms               29.910        12.619        10.839        24.353         3.207         6.624         8.586
+error rms                8.771         4.573         1.806         3.251         2.959         4.469         5.820
+  without noise         10.546         5.209         2.266         3.192         3.129         4.450         6.206
+stated std               3.795         3.173         3.122         3.084         4.981         5.021         5.032
+rms error/std            2.311         1.441         0.579         1.054         0.594         0.890         1.157
+
+
+WMB estimates (regional averages only)
+========================================================================
+                 GRL (S Basin)          WAISGulf of Mexico     GBM basin
+------------------------------------------------------------------------
+truth 2002             -25.708       -11.210        17.323       -12.671
+error 2002             -11.732        -9.563        -2.699         6.850
+truth 2003             -17.240        -3.066        11.171        27.064
+error 2003               1.261        -3.311         3.199        -4.725
+truth 2004             -35.903       -19.321         0.252       -18.165
+error 2004             -16.070         3.317        -4.088         4.611
+truth 2005             -29.347       -11.453         0.473       -31.146
+error 2005              -4.902        -1.415        -3.422         3.934
+truth 2006             -36.941       -12.517       -12.739       -27.789
+error 2006              -3.356        -3.016         1.908        -3.106
+------------------------------------------------------------------------
+truth rms               29.910        12.619        10.839        24.353
+error rms                9.303         4.990         3.149         4.809
+  without noise          2.076         1.441         4.759         4.658
+stated std               6.142         5.036         4.199         2.409
+rms error/std            1.515         0.991         0.750         1.996
+
+
+The noise in WMB's regional averages, by part (std, mm EWT)
+                 GRL (S Basin)          WAISGulf of Mexico     GBM basin
+measurement              1.307         1.052         1.801         1.700
+corrections              0.692         0.667         0.674         0.663
+gia                      5.961         4.880         3.733         1.573
+
+
+WMB's error: stated, under the prior, and realised
+==========================================================================================
+                                   GRL (S Basin)          WAISGulf of Mexico     GBM basin
+------------------------------------------------------------------------------------------
+stated std (noise only)                    6.142         5.036         4.199         2.409
+prior: mean                                0.000         0.000         0.000         0.000
+prior: std, load part                      3.662         3.794         3.102         3.317
+prior: std, with noise                     7.150         6.306         5.220         4.099
+held out: rms, load part                   2.076         1.441         4.759         4.658
+held out: rms, with noise                  6.483         5.238         6.346         5.244
+actual/stated, prior                       1.164         1.252         1.243         1.702
+actual/stated, held out                    1.056         1.040         1.511         2.177

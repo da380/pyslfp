@@ -169,12 +169,20 @@ jobs:
       - name: Install dependencies
         run: poetry install --with dev
 
+      # A key of its own. The fast suite on Linux finishes first and saves the
+      # datasets it reads under the shared key, and a key once saved is not
+      # saved again, so under the shared key this job could never keep the
+      # rest it fetches. The shared key is the fallback, a start on the
+      # datasets when this job's own cache is missing. A pull request reaches
+      # the caches its own runs saved and those saved on main, so this one
+      # serves the runs after the first on the same pull request.
       - name: Cache pyslfp datasets
         uses: actions/cache@v6
         with:
           path: ${{ env.PYSLFP_DATA }}
-          key: ${{ runner.os }}-pyslfp-data-${{ hashFiles('pyslfp/data/downloader.py') }}
+          key: ${{ runner.os }}-pyslfp-data-full-${{ hashFiles('pyslfp/data/downloader.py') }}
           restore-keys: |
+            ${{ runner.os }}-pyslfp-data-full-
             ${{ runner.os }}-pyslfp-data-
 
       # test_iceng_real_data_integration is guarded by a skipif that checks for

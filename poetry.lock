@@ -4758,4 +4758,4 @@ interactive = ["pyqt6"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12"
-content-hash = "641ff12559595c3097e3c6fadc44619c412dccb010162eda2993cffa97da705c"
+content-hash = "82c3e6ad12fe0a6ee29d84a86dfd18d825691f4e36f77f5d2b1d9b7b13862c1c"

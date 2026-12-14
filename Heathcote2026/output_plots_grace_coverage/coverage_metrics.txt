@@ -1,0 +1,178 @@
+Run: grace_coverage.py, 2026-11-22T18:58:53, pyslfp 4.2.0 (commit 0cba6c1 with local changes)
+Settings:
+  --coefficient-errors [2007, 2008]
+  --direct-scale-km 250.0
+  --direct-std-m 0.01
+  --error-scale 1.0
+  --field-order 1.25
+  --gia-lmax None
+  --gia-model caron
+  --gia-rank 50
+  --gia-scale 1.0
+  --gia-years 1.0
+  --gmsl-bary-steric-ratio 1.7
+  --grace-convention stokes
+  --ice-scale-factor 1.0
+  --ice-scale-km 180.0
+  --ice-std-mm 80.0
+  --land-water True
+  --land-water-scale-km 340.0
+  --land-water-std-mm 65.0
+  --lmax 64
+  --load-order 0.25
+  --load-prior model
+  --load-scale-km 500.0
+  --manometric-order 2.5
+  --manometric-scale-km 330.0
+  --manometric-std-mm 2.0
+  --max-jobs 4
+  --noise-draws 50
+  --noise-scale-factor 0.5
+  --obs-degree 32
+  --ocean-case partly
+  --ocean-corr 0.9
+  --ocean-corr-scale-factor 0.4
+  --ocean-dyn-scale-factor 0.2
+  --ocean-dyn-std-mm 4.0
+  --ocean-prior steric
+  --ocean-rho-scale-factor 1.0
+  --parallel True
+  --prior-order 3.0
+  --prior-shift 0.0
+  --prior-truths 0
+  --qoi-rtol 1e-06
+  --region-groups ['Mouginot (Greenland)', 'IMBIE (Antarctica)', 'AR6 (IPCC Climate Regions)']
+  --remove-degree-1 False
+  --seed None
+  --serial-threads 4
+  --smoothing-scale-km 0.0
+  --snr-crossover-degree 64.0
+  --snr-low-degree 10.0
+  --snr-reference-degree 2.0
+  --source-order 0.25
+  --source-prior-order 1.5
+  --source-reference-degree 180
+  --spacing 8.0
+  --steric-depth-scale-m 0.0
+  --steric-dyn-std-ratio 0.75
+  --steric-order 3.0
+  --steric-scale-km 280.0
+  --steric-std-mm 46.0
+  --truth-mean kept
+  --truth-years None
+  --wmb-ddk-level 5
+  --wmb-degree None
+  --wmb-filter gaussian
+  --wmb-radius-km 300.0
+  --wmb-rescale True
+
+The GRACE estimators' errors against their stated standard deviations
+13 loads of the ESA Earth System Model, version 3.0 (2008-01 to 2020-01; the ocean's part a quarter left), 50 draws of the noise for each, data to degree 32,
+83 regions, their masks unsmoothed.
+WMB: degrees to 32, Gaussian filter of 300 km, rescaled.
+A ratio is an error over the standard deviation its estimator states; for a standard normal the
+root mean square is 1 and the fractions within 1 and 2 are 0.683 and 0.954. Stds and errors in mm EWT.
+WMB's stated standard deviation is that of its whole error under the prior, noise and leakage; the
+rows 'WMB, noise alone' set the same errors against the noise it propagates.
+
+                                 rms ratio    within 1    within 2  median std  median rms
+------------------------------------------------------------------------------------------
+ice sheets, WMB                      2.301       0.461       0.663      42.059      61.259
+ice sheets, WMB, noise alone         8.513       0.124       0.249      12.261      61.259
+ice sheets, Bayesian                 1.474       0.609       0.855       7.678       8.176
+land, WMB                            1.043       0.670       0.942       5.686       5.377
+land, WMB, noise alone               2.866       0.313       0.559       2.193       5.377
+land, Bayesian                       1.330       0.619       0.893       2.079       2.125
+ocean, WMB                           1.264       0.607       0.892       4.007       4.397
+ocean, WMB, noise alone              3.329       0.278       0.503       1.450       4.397
+ocean, Bayesian                      2.312       0.416       0.694       0.870       1.599
+all, WMB                             1.580       0.590       0.844       6.079       6.130
+all, WMB, noise alone                5.326       0.247       0.450       2.460       6.130
+all, Bayesian                        1.698       0.560       0.826       2.178       2.264
+
+
+Region by region: stated std, rms error, and rms error without noise
+region                    class          WMB noise std         WMB std         WMB rms        WMB load    Bayesian std    Bayesian rms   Bayesian load
+CE                        ice sheets            19.237          77.157         185.053         184.256          13.624          32.927          32.167
+CW                        ice sheets            19.092          73.753         289.653         289.248          17.109          32.245          31.678
+NE                        ice sheets             9.855          27.737          56.856          56.189           6.735          22.052          21.763
+NO                        ice sheets            23.917          74.907         192.270         190.697          14.238          13.519          11.019
+NW                        ice sheets            14.428          60.041         137.708         137.306          10.789          18.494          17.691
+SE                        ice sheets            28.544          88.565         427.329         426.127          10.970          27.608          26.572
+SW                        ice sheets            34.610          92.897         411.857         410.457          13.490          40.228          39.560
+A-Ap                      ice sheets             3.393          19.136           9.871           9.211           5.553           3.310           2.762
+Ap-B                      ice sheets             6.116          22.995          17.554          16.765           6.395           3.911           2.574
+B-C                       ice sheets             2.406          10.322           4.479           3.826           3.840           2.476           2.133
+C-Cp                      ice sheets             3.324          18.487          13.228          12.989           5.005           3.400           2.640
+Cp-D                      ice sheets             2.238          12.806           8.925           8.599           4.153           2.308           1.598
+D-Dp                      ice sheets             3.429          19.765          15.646          15.437           4.960           3.227           1.930
+Dp-E                      ice sheets             4.382          42.059          26.298          26.126           7.542           3.036           1.968
+E-Ep                      ice sheets             2.893          13.656           5.678           5.057           4.004           3.221           2.910
+Ep-F                      ice sheets             6.419          15.774          40.046          39.591           3.837           4.304           3.884
+F-G                       ice sheets            13.698          93.889         287.334         287.010           8.715           8.446           7.538
+G-H                       ice sheets            12.261          35.884          94.387          93.700           7.678          11.933          11.468
+H-Hp                      ice sheets            44.198         155.894         626.383         625.155          13.050          10.744           8.745
+Hp-I                      ice sheets            48.306         135.280         199.969         196.159          10.246          14.503          12.997
+I-Ipp                     ice sheets            44.283         127.955         174.059         169.603           5.386           7.197           6.305
+Ipp-J                     ice sheets            55.423         179.138         231.210         227.217          10.155           8.942           7.204
+J-Jpp                     ice sheets            14.871          31.416          61.259          59.716           8.360           7.298           5.416
+Jpp-K                     ice sheets             2.789           8.186           4.066           2.928           3.220           2.550           2.143
+K-A                       ice sheets            10.842          63.513          39.952          38.111           9.360           8.176           7.178
+Arabian-Peninsula         land                   1.620           5.997           5.127           4.813           2.046           1.836           1.456
+Arabian-Sea               ocean                  1.939           3.930           4.542           4.214           0.923           1.705           1.669
+Arctic-Ocean              ocean                  3.131           4.704           4.157           2.864           0.870           2.471           2.446
+Bay-of-Bengal             ocean                  3.928           5.756           6.362           5.182           1.181           1.468           1.332
+C.Australia               land                   1.597           6.197           8.052           7.869           1.691           1.629           1.267
+C.North-America           land                   3.326           8.046           6.803           6.077           3.051           3.304           2.530
+Caribbean                 ocean                  2.207           4.007           6.231           5.835           0.870           1.086           0.950
+Central-Africa            land                   2.460           4.792           3.586           2.586           2.393           3.249           2.694
+E.Antarctica              land                   1.815           3.565           3.314           2.863           1.063           1.762           1.534
+E.Asia                    land                   1.268           3.691           3.660           3.392           1.097           1.184           0.875
+E.Australia               land                   5.060          11.245          11.445          10.521           3.480           3.424           2.391
+E.C.Asia                  land                   2.008           8.657           4.566           4.152           2.305           1.881           1.385
+E.Europe                  land                   2.282           7.931           6.282           5.798           2.888           2.745           2.000
+E.North-America           land                   2.303           5.378           5.075           4.445           1.628           2.060           1.671
+E.Siberia                 land                   1.612           5.249           3.775           3.420           1.775           1.816           1.422
+E.Southern-Africa         land                   2.762           6.477           5.763           5.212           2.367           2.948           2.194
+Equatorial.Atlantic-Ocean ocean                  1.306           3.255           3.665           3.510           0.567           1.421           1.371
+Equatorial.Indic-Ocean    ocean                  0.950           3.304           4.389           4.268           0.555           1.776           1.750
+Equatorial.Pacific-Ocean  ocean                  1.013           2.503           2.627           2.449           0.422           1.650           1.620
+Greenland/Iceland         land                   4.491           6.230           8.833           7.753           2.973          11.517          11.271
+Madagascar                ocean                  2.828           5.530           6.130           5.433           1.178           2.108           1.936
+Mediterranean             land                   1.368           4.059           4.740           4.589           1.362           1.963           1.769
+N.Atlantic-Ocean          ocean                  1.838           3.949           5.139           4.857           0.509           1.244           1.219
+N.Australia               ocean                  1.384           4.141           6.042           5.853           1.122           1.599           1.374
+N.Central-America         land                   2.625           6.430           5.736           5.252           1.534           1.543           1.218
+N.E.North-America         land                   6.522           7.611           7.210           2.551           3.316           4.780           4.065
+N.E.South-America         land                   2.816           5.396           8.148           7.595           2.288           2.192           1.138
+N.Eastern-Africa          land                   1.751           5.526           6.326           6.096           2.178           2.645           2.259
+N.Europe                  ocean                  2.081           4.764           5.590           5.218           1.617           2.595           2.274
+N.Pacific-Ocean           ocean                  1.136           3.075           3.833           3.672           0.385           1.324           1.295
+N.South-America           land                   2.653           4.833           5.916           5.386           2.279           2.148           0.966
+N.W.North-America         land                   3.405           5.449           5.377           4.318           2.172           4.438           4.166
+N.W.South-America         land                   2.951           5.833           4.676           3.618           2.436           2.171           0.986
+New-Zealand               ocean                  1.450           3.878           4.150           3.931           0.784           1.615           1.550
+Russian-Arctic            land                   1.518           4.128           4.252           3.944           1.219           1.754           1.473
+Russian-Far-East          land                   1.306           4.237           4.267           4.021           1.327           1.258           0.835
+S.Asia                    land                   2.193           5.316           4.821           4.302           1.972           2.125           1.508
+S.Atlantic-Ocean          ocean                  0.745           3.200           2.552           2.517           0.484           1.013           0.992
+S.Australia               ocean                  1.287           4.239           4.397           4.142           0.918           1.363           1.202
+S.Central-America         ocean                  2.178           4.064           6.179           5.910           1.147           1.522           1.153
+S.E.Asia                  ocean                  0.894           2.880           4.055           3.928           0.638           1.149           1.031
+S.E.South-America         land                   1.805           5.686           8.815           8.600           1.705           1.420           0.675
+S.Eastern-Africa          land                   2.310           6.278           9.153           8.919           2.569           2.778           2.237
+S.Indic-Ocean             ocean                  1.081           3.749           4.253           4.105           0.537           1.810           1.783
+S.Pacific-Ocean           ocean                  0.617           4.420           3.998           3.977           0.418           1.547           1.523
+S.South-America           ocean                  2.312           6.141           6.334           6.061           1.550           2.028           1.731
+S.W.South-America         ocean                  4.040           8.744           7.319           6.073           2.719           2.643           1.937
+Sahara                    land                   1.275           3.841           4.511           4.267           1.025           1.757           1.623
+South-American-Monsoon    land                   2.846           7.491           9.146           8.653           3.137           2.711           1.713
+Southern-Ocean            ocean                  1.135           3.052           2.885           2.671           0.426           0.985           0.972
+Tibetan-Plateau           land                   2.578           8.947           5.159           4.560           2.862           2.185           1.532
+W.Antarctica              ocean                  4.012           6.079          16.015          15.528           2.021           2.906           2.473
+W.C.Asia                  land                   1.353           5.094           6.188           5.985           1.722           1.841           1.525
+W.North-America           land                   2.518           6.572           6.545           5.891           2.189           2.835           2.248
+W.Siberia                 land                   1.626           5.819           5.582           5.351           2.079           1.954           1.417
+W.Southern-Africa         land                   1.723           4.459           4.584           4.240           1.596           1.888           1.462
+West&Central-Europe       land                   2.152           6.853           4.793           4.211           2.072           2.264           1.802
+Western-Africa            land                   2.022           5.271           5.340           4.919           1.711           2.102           1.683

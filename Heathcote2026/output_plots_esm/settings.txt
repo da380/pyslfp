@@ -1,0 +1,4 @@
+Run: esm_figures.py, 2026-11-20T13:42:08, pyslfp 3.0.0 (commit 8dcd095 with local changes)
+Settings:
+  --example -1
+  --lmax 180

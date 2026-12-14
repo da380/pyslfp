@@ -1,6 +1,6 @@
 [project]
 name = "pyslfp"
-version = "4.3.1"
+version = "4.3.2"
 description = "Sea level fingerprints and glacial isostatic adjustment"
 # NOTE: poetry-core renders only authors[0] into the distribution metadata
 # (Package._get_author), so the names are kept as one combined credit line to
@@ -18,11 +18,29 @@ dependencies = [
     "pygeoinf[sphere]>=2.5.1",
     "regionmask>=0.13.0,<0.14.0",
     "cf-xarray>=0.10.11,<0.11.0",
+    # The region datasets: read with geopandas (1.0 for `union_all`), carried
+    # between coordinate systems with pyproj, and masked and repaired with
+    # shapely (2.1 for the structure method of `make_valid`). regionmask and
+    # cartopy require all three as well.
+    "geopandas>=1.0.0",
+    "pyproj>=3.3.1",
+    "shapely>=2.1.0",
+    # Gridded datasets and exported ice histories, at the minimum cf-xarray
+    # already requires.
+    "xarray>=2024.7.0",
+    # The dataset downloader: a requests session that retries with urllib3's
+    # `Retry(allowed_methods=...)`, which urllib3 has from 1.26 and requests
+    # accepts from 2.25, and a tqdm progress bar.
+    "requests>=2.25.0",
+    "urllib3>=1.26.0",
+    "tqdm>=4.1.0",
     # The multi-threaded backend pyshtools uses for the spherical harmonic
     # transforms, and the control knob for its thread count. See the threading
     # section of the README.
     "ducc0>=0.35",
     "threadpoolctl>=3.0",
+    # The count of physical cores, at the minimum pygeoinf already requires.
+    "joblib>=1.5.3",
     "planetmodel[netcdf] (>=3.0.0,<4.0.0)",
 ]
 
@@ -86,7 +104,6 @@ exclude = ["work"]
 "pyslfp/elastic/*" = ["E741"]
 "pyslfp/models/*" = ["E741"]
 "pyslfp/love_numbers/*" = ["E741", "E743"]
-"Heathcote2026/*" = ["E741"]
 "tutorials/*" = ["E741"]
 # Tests additionally use lambdas as throwaway fixtures (E731).
 "tests/*" = ["E731", "E741"]

@@ -9,12 +9,159 @@ from typing import Optional, List, Union, Any, Tuple
 import numpy as np
 import geopandas as gpd
 import regionmask
+import shapely
 import xarray as xr
+from shapely.affinity import translate
 from cartopy import crs as ccrs
+from pyproj import Transformer
 from pyshtools import SHGrid
 
 from pyslfp.data import DATADIR, ensure_data
 from .water_bodies import landlocked_mask, landlocked_names
+
+
+# The longest edge, in the units of the CRS (metres for the polar stereographic
+# basins), left whole when polygons in a projected CRS are converted to
+# longitude and latitude by `_to_lonlat`.
+_MAX_SEGMENT_LENGTH = 10_000.0
+
+
+def _to_lonlat(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """
+    Returns a GeoDataFrame with its polygons in longitude and latitude
+    (EPSG:4326), converting those drawn in a projected CRS so that they stay
+    faithful where they cross the antimeridian or contain a pole.
+
+    Converted vertex by vertex, a ring that crosses the antimeridian jumps
+    between +180 and -180 degrees and crosses itself, and a ring that winds
+    round a pole cannot close. A polygon whose longitudes span less than 180
+    degrees does neither, and is converted vertex by vertex. Any other is
+    converted ring by ring (see `_ring_to_lonlat`): with its longitudes kept
+    continuous, closed along the pole if it winds round one, and cut at the
+    antimeridian into parts within [-180, 180]. The edges are first divided
+    into segments no longer than `_MAX_SEGMENT_LENGTH`, because an edge
+    straight in the projection is curved in longitude and latitude.
+    """
+    if gdf.crs is None or gdf.crs.is_geographic:
+        return gdf.to_crs(epsg=4326)
+
+    to_lonlat = Transformer.from_crs(gdf.crs, "EPSG:4326", always_xy=True)
+    from_lonlat = Transformer.from_crs("EPSG:4326", gdf.crs, always_xy=True)
+    # The poles with a finite image in the CRS, which a ring may wind round.
+    poles = []
+    for pole_lat in (-90.0, 90.0):
+        x, y = from_lonlat.transform(0.0, pole_lat)
+        if np.isfinite(x) and np.isfinite(y):
+            poles.append((pole_lat, shapely.Point(x, y)))
+
+    def convert(xy: np.ndarray) -> np.ndarray:
+        return np.column_stack(to_lonlat.transform(xy[:, 0], xy[:, 1]))
+
+    geometries = []
+    for geometry in gdf.geometry:
+        direct, by_ring = [], []
+        for polygon in shapely.get_parts(
+            shapely.segmentize(geometry, _MAX_SEGMENT_LENGTH)
+        ):
+            lonlat = shapely.transform(polygon, convert)
+            xmin, _, xmax, _ = lonlat.bounds
+            if xmax - xmin < 180.0:
+                direct.append(lonlat)
+                continue
+            lonlat = _ring_to_lonlat(polygon.exterior, to_lonlat, poles)
+            if polygon.interiors:
+                lonlat = lonlat.difference(
+                    shapely.union_all(
+                        [
+                            _ring_to_lonlat(interior, to_lonlat, poles)
+                            for interior in polygon.interiors
+                        ]
+                    )
+                )
+            by_ring.append(lonlat)
+        # The parts of a valid multipolygon are disjoint and stay so when
+        # converted directly; only those converted ring by ring are merged in.
+        lonlat = shapely.MultiPolygon(direct)
+        if by_ring:
+            lonlat = shapely.union_all([lonlat, *by_ring])
+        geometries.append(_repaired(lonlat))
+
+    return gpd.GeoDataFrame(
+        gdf.drop(columns=gdf.geometry.name), geometry=geometries, crs="EPSG:4326"
+    )
+
+
+def _ring_to_lonlat(
+    ring: shapely.LinearRing,
+    to_lonlat: Transformer,
+    poles: List[Tuple[float, shapely.Point]],
+) -> shapely.Geometry:
+    """
+    Returns the area a ring in a projected CRS encloses, in longitude and
+    latitude and within [-180, 180]. `poles` holds the latitude and the image
+    in the CRS of each pole that the ring may wind round.
+    """
+    x, y = np.asarray(ring.coords)[:, :2].T
+    lon, lat = to_lonlat.transform(x, y)
+    lon = np.rad2deg(np.unwrap(np.deg2rad(lon)))
+
+    if abs(lon[-1] - lon[0]) > 180.0:
+        # The ring winds once round a pole: it is closed along the pole, at
+        # the latitude of the pole it encloses.
+        enclosed = shapely.Polygon(ring)
+        pole_lat = next(
+            (lat_ for lat_, point in poles if enclosed.contains(point)), None
+        )
+        if pole_lat is None:
+            raise ValueError("A ring winds round a pole that it does not enclose.")
+        lon = np.concatenate([lon, [lon[-1], lon[0]]])
+        lat = np.concatenate([lat, [pole_lat, pole_lat]])
+
+    polygon = _repaired(shapely.Polygon(np.column_stack([lon, lat])))
+    if polygon.is_empty:
+        # The ring enclosed next to no area, and has collapsed.
+        return polygon
+
+    # Cut at the antimeridian, moving each part by whole turns into [-180, 180].
+    xmin, _, xmax, _ = polygon.bounds
+    parts = []
+    for turn in range(
+        int(np.floor((xmin + 180.0) / 360.0)), int(np.ceil((xmax - 180.0) / 360.0)) + 1
+    ):
+        part = polygon.intersection(
+            shapely.box(360.0 * turn - 180.0, -90.0, 360.0 * turn + 180.0, 90.0)
+        )
+        parts.append(translate(part, xoff=-360.0 * turn))
+    return _polygonal(shapely.union_all(parts))
+
+
+def _repaired(geometry: shapely.Geometry) -> shapely.Geometry:
+    """Returns a geometry, repaired if it is invalid. Converted to longitude and
+    latitude, a ring that encloses next to no area, such as the slivers that
+    dissolving the Greenland basins leaves, can collapse, and parts that all
+    but touch can cross. The repair keeps the area the rings enclose and drops
+    what has collapsed."""
+    if geometry.is_valid:
+        return geometry
+    return shapely.make_valid(geometry, method="structure", keep_collapsed=False)
+
+
+def _polygonal(geometry: shapely.Geometry) -> shapely.Geometry:
+    """Returns the polygons of the result of a union, without the lines and
+    points it can hold where the parts it joined met along an edge. Those
+    polygons are disjoint, and are gathered without a further union."""
+    if geometry.geom_type in ("Polygon", "MultiPolygon"):
+        return geometry
+    # A collection may hold multipolygons as well as polygons.
+    polygons = [
+        polygon
+        for part in shapely.get_parts(geometry)
+        for polygon in shapely.get_parts(part)
+        if polygon.geom_type == "Polygon"
+    ]
+    if len(polygons) == 1:
+        return polygons[0]
+    return shapely.MultiPolygon(polygons)
 
 
 class Regions:
@@ -69,32 +216,51 @@ class Regions:
 
     @property
     def imbie_ant_regions(self) -> regionmask.Regions:
-        """IMBIE2 Antarctic drainage basins (Rignot et al., 2011)."""
+        """IMBIE2 Antarctic drainage basins (Rignot et al., 2011).
+
+        The basins are drawn in polar stereographic coordinates (EPSG:3031),
+        and the masks and boundary plots of this class are computed from them
+        in that CRS. The regions returned here hold the same basins in
+        longitude and latitude, converted by `_to_lonlat` so that E-Ep, which
+        crosses the antimeridian, is cut there, and Jpp-K, which contains the
+        South Pole, is closed round it. Their masks agree with
+        `imbie_ant_projection` but for points on the boundaries.
+        """
         if self._imbie_ant_regions is None:
             ensure_data("IMBIE_ANT")
             path = DATADIR / "ANT_Basins_IMBIE2" / "ANT_Basins_IMBIE2_v1.6.shp"
-            self._imbie_ant_gdf = gpd.read_file(path).to_crs(epsg=4326)
-            self._imbie_ant_gdf = self._imbie_ant_gdf[
-                self._imbie_ant_gdf["Subregion"].notna()
-                & (self._imbie_ant_gdf["Subregion"] != "")
+            gdf = gpd.read_file(path)
+            self._imbie_ant_gdf = gdf[
+                gdf["Subregion"].notna() & (gdf["Subregion"] != "")
             ]
             self._imbie_ant_regions = regionmask.from_geopandas(
-                self._imbie_ant_gdf, names="Subregion", name="IMBIE_ANT"
+                _to_lonlat(self._imbie_ant_gdf),
+                names="Subregion",
+                name="IMBIE_ANT",
             )
         return self._imbie_ant_regions
 
     @property
     def mouginot_grl_regions(self) -> regionmask.Regions:
-        """Greenland drainage basins (Mouginot et al., 2019)."""
+        """Greenland drainage basins (Mouginot et al., 2019).
+
+        As for `imbie_ant_regions`, the basins are kept in the polar
+        stereographic coordinates of the file (EPSG:3413) for the masks and
+        boundary plots of this class, and the regions returned here hold them
+        in longitude and latitude, converted by `_to_lonlat`.
+        """
         if self._mouginot_grl_regions is None:
             ensure_data("MOUGINOT_GRL")
             path = DATADIR / "Greenland_Basins" / "Greenland_Basins_PS_v1.4.2.shp"
-            self._mouginot_grl_gdf = gpd.read_file(path).to_crs(epsg=4326)
-            self._mouginot_grl_gdf = self._mouginot_grl_gdf.dissolve(
-                by="SUBREGION1"
-            ).reset_index()
+            # Dissolved in the CRS of the file, where the merged basins are
+            # valid polygons.
+            self._mouginot_grl_gdf = (
+                gpd.read_file(path).dissolve(by="SUBREGION1").reset_index()
+            )
             self._mouginot_grl_regions = regionmask.from_geopandas(
-                self._mouginot_grl_gdf, names="SUBREGION1", name="Mouginot_GRL"
+                _to_lonlat(self._mouginot_grl_gdf),
+                names="SUBREGION1",
+                name="Mouginot_GRL",
             )
         return self._mouginot_grl_regions
 
@@ -387,10 +553,15 @@ class Regions:
         self, dataset_key: str, region_names: Union[str, List[str]], value: float
     ) -> SHGrid:
         """Internal helper to apply a regionmask to the current grid."""
+        # The polygons in the CRS of the file, with their name column, for the
+        # datasets drawn in a projected CRS.
+        native = None
         if dataset_key == "ANT":
             rm_obj = self.imbie_ant_regions
+            native = (self._imbie_ant_gdf, "Subregion")
         elif dataset_key == "GRL":
             rm_obj = self.mouginot_grl_regions
+            native = (self._mouginot_grl_gdf, "SUBREGION1")
         elif dataset_key == "HYDRO":
             rm_obj = self.hydrobasins_regions
         elif dataset_key == "OCEAN":
@@ -417,7 +588,7 @@ class Regions:
                     f"Region '{name}' not found in {dataset_key}."
                 ) from exc
 
-        region_keys, packed_masks = self._dataset_masks(dataset_key, rm_obj)
+        region_keys, packed_masks = self._dataset_masks(dataset_key, rm_obj, native)
         # On extended grids the final longitude column is a redundant copy of the
         # first (360E == 0E), so the masks only cover the unique columns.
         nlon = len(self.lons()) - 1 if self.extend else len(self.lons())
@@ -449,7 +620,10 @@ class Regions:
         return SHGrid.from_array(mask_data, grid=self.grid)
 
     def _dataset_masks(
-        self, dataset_key: str, rm_obj: regionmask.Regions
+        self,
+        dataset_key: str,
+        rm_obj: regionmask.Regions,
+        native: Optional[Tuple[gpd.GeoDataFrame, str]] = None,
     ) -> Tuple[List[Any], np.ndarray]:
         """
         Returns the rasterised masks of every region in a dataset on this grid.
@@ -458,6 +632,14 @@ class Regions:
         result is computed once per dataset and cached, bit-packed along
         longitude to keep the memory footprint small (about one byte per
         eight grid points per region).
+
+        Args:
+            dataset_key: The key under which the masks are cached.
+            rm_obj: The regions of the dataset in longitude and latitude.
+            native: For a dataset drawn in a projected CRS, its polygons in
+                that CRS and the column holding the region names. The masks
+                are then computed in that CRS (see `_masks_in_native_crs`),
+                and `rm_obj` only supplies the region keys.
 
         Returns:
             A tuple of the region keys (in row order) and a uint8 array of
@@ -472,18 +654,77 @@ class Regions:
         # first, so only the unique columns are rasterised.
         mask_lons = lons[:-1] if self.extend else lons
         lon_mesh, lat_mesh = np.meshgrid(mask_lons, lats)
-        lon_mesh_180 = np.where(lon_mesh > 180, lon_mesh - 360, lon_mesh)
 
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore", category=UserWarning, message=".*overlapping regions.*"
+        if (
+            native is not None
+            and native[0].crs is not None
+            and native[0].crs.is_projected
+        ):
+            gdf, name_column = native
+            region_keys, masks = self._masks_in_native_crs(
+                rm_obj, gdf, name_column, lon_mesh, lat_mesh
             )
-            mask_3d = rm_obj.mask_3D(lon_mesh_180, lat_mesh, wrap_lon=False)
+        else:
+            lon_mesh_180 = np.where(lon_mesh > 180, lon_mesh - 360, lon_mesh)
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore", category=UserWarning, message=".*overlapping regions.*"
+                )
+                # Regions with no grid points are kept, so that
+                # `_apply_regionmask` warns when one is requested.
+                mask_3d = rm_obj.mask_3D(
+                    lon_mesh_180, lat_mesh, wrap_lon=False, drop=False
+                )
+            region_keys = list(mask_3d.region.values)
+            masks = mask_3d.values.astype(bool)
 
-        region_keys = list(mask_3d.region.values)
-        packed = np.packbits(mask_3d.values.astype(bool), axis=-1)
+        packed = np.packbits(masks, axis=-1)
         self._mask_cache[dataset_key] = (region_keys, packed)
         return region_keys, packed
+
+    @staticmethod
+    def _masks_in_native_crs(
+        rm_obj: regionmask.Regions,
+        gdf: gpd.GeoDataFrame,
+        name_column: str,
+        lon_mesh: np.ndarray,
+        lat_mesh: np.ndarray,
+    ) -> Tuple[List[Any], np.ndarray]:
+        """
+        Rasterises regions drawn in a projected CRS by carrying the grid points
+        into that CRS and testing them against the polygons there.
+
+        Converted to longitude and latitude vertex by vertex, a polygon that
+        crosses the antimeridian has a ring that jumps between +180 and -180
+        degrees and crosses itself, and one that contains a pole has a ring
+        that cannot close around it. A point-in-polygon test in that plane then
+        selects the complement of the region over a band of latitudes, or
+        misses a cap about the pole. In the CRS the polygons were drawn in,
+        neither the antimeridian nor the pole is special, and each edge stays
+        straight in the projection it was drawn in.
+
+        Returns:
+            A tuple of the region keys of `rm_obj` and a boolean array of shape
+            (n_regions, nlat, nlon) holding the masks in the same order.
+        """
+        transformer = Transformer.from_crs("EPSG:4326", gdf.crs, always_xy=True)
+        x, y = transformer.transform(lon_mesh, lat_mesh)
+        # The opposite pole maps to infinity in a polar projection.
+        finite = np.isfinite(x) & np.isfinite(y)
+
+        geometries = dict(zip(gdf[name_column], gdf.geometry))
+        region_keys = list(rm_obj.numbers)
+        masks = np.zeros((len(region_keys),) + x.shape, dtype=bool)
+        for row, name in enumerate(rm_obj.names):
+            geometry = geometries[name]
+            shapely.prepare(geometry)
+            # Only the points within the bounding box are tested.
+            xmin, ymin, xmax, ymax = geometry.bounds
+            candidates = finite & (x >= xmin) & (x <= xmax) & (y >= ymin) & (y <= ymax)
+            masks[row][candidates] = shapely.contains_xy(
+                geometry, x[candidates], y[candidates]
+            )
+        return region_keys, masks
 
     def regionmask_projection(
         self, region_names: Union[str, List[str]], /, *, value: float = np.nan
@@ -622,11 +863,23 @@ class Regions:
         instead, every vertex of these detailed coastlines would be
         projected again at every draw, and a figure with constrained layout
         is drawn several times. Returns the axes.
+
+        The boundary is given to cartopy in the CRS of the GeoDataFrame, so
+        that basins drawn in polar stereographic coordinates are projected
+        from there, with their edges straight in that projection, and those
+        that cross the antimeridian or contain a pole are drawn whole. The
+        cartopy projection built from such a CRS has no usable bounds, which
+        projecting lines does not need; filled polygons would.
         """
         if region_names is not None:
             gdf = gdf[gdf[name_column].isin(np.atleast_1d(region_names))]
 
         boundary = gdf.geometry.union_all().boundary
+
+        if gdf.crs is None or gdf.crs.is_geographic:
+            crs = ccrs.PlateCarree()
+        else:
+            crs = ccrs.Projection(gdf.crs)
 
         kwargs.pop("line_kws", None)
         if "color" in kwargs:
@@ -634,9 +887,7 @@ class Regions:
         kwargs.setdefault("edgecolor", "black")
         kwargs.setdefault("linewidth", 1.0)
 
-        ax.add_geometries(
-            [boundary], crs=ccrs.PlateCarree(), facecolor="none", **kwargs
-        )
+        ax.add_geometries([boundary], crs=crs, facecolor="none", **kwargs)
         return ax
 
     def plot_ar6_boundaries(

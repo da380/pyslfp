@@ -58,7 +58,7 @@ jobs:
         run: pip install --upgrade --upgrade-strategy eager .
 
       - name: Report the versions under test
-        run: pip list --format=freeze | grep -iE "^(numpy|scipy|matplotlib|pyshtools|ducc0|threadpoolctl|cartopy|shapely|geopandas|xarray|cf[-_]xarray|regionmask|netcdf4|pygeoinf|planetmodel)=="
+        run: pip list --format=freeze | grep -iE "^(numpy|scipy|matplotlib|pyshtools|ducc0|threadpoolctl|cartopy|shapely|pyproj|geopandas|xarray|cf[-_]xarray|regionmask|netcdf4|pygeoinf|planetmodel|requests|urllib3|tqdm|joblib)=="
 
       # The same key as ci.yml, so the two share the datasets.
       - name: Cache pyslfp datasets

@@ -1,0 +1,80 @@
+Run: joint_inversion.py, 2026-11-22T19:00:56, pyslfp 4.2.0 (commit 0cba6c1 with local changes)
+Settings:
+  --all False
+  --alt-noise-corr-scale-km 2000.0
+  --alt-noise-corr-std-mm 0.7
+  --alt-noise-frame-std-mm 0.33
+  --alt-noise-global-std-mm 1.0
+  --alt-noise-std-map None
+  --alt-noise-std-mm 6.0
+  --alt-noise-std-variable uncertainty
+  --altimetry-neighbours 40
+  --cutoff-km 1500.0
+  --field-order 1.25
+  --gia-lmax None
+  --gia-model caron
+  --gia-rank 50
+  --gia-scale 1.0
+  --gia-years 1.0
+  --gmsl-bary-steric-ratio 1.7
+  --grace-block-rank 0
+  --grace-coefficient-errors [2007, 2008]
+  --grace-convention stokes
+  --grace-error-scale 1.0
+  --grace-floor-std-mm 0.0
+  --grace-noise-order 2.0
+  --grace-noise-scale-km 250.0
+  --grace-noise-std-mm None
+  --grace-snr-crossover-degree 64.0
+  --grace-snr-low-degree 10.0
+  --grace-snr-reference-degree 2.0
+  --ice-scale-factor 1.0
+  --ice-scale-km 180.0
+  --ice-std-mm 80.0
+  --land-water True
+  --land-water-scale-km 340.0
+  --land-water-std-mm 65.0
+  --lmax 64
+  --load-order 0.25
+  --load-scale-km 500.0
+  --low-rank 40
+  --manometric-order 2.5
+  --manometric-scale-km 330.0
+  --manometric-std-mm 8.0
+  --map-all-cases False
+  --max-jobs 4
+  --obs-degree 32
+  --ocean-corr 0.9
+  --ocean-corr-scale-factor 0.4
+  --ocean-dyn-scale-factor 0.2
+  --ocean-dyn-std-mm 4.0
+  --ocean-prior steric
+  --ocean-rho-scale-factor 1.0
+  --parallel True
+  --plot-gmsl-split False
+  --plot-maps False
+  --plot-pdfs False
+  --plot-regions False
+  --preconditioner blocks
+  --prior-order 3.0
+  --prior-sensitivity False
+  --prior-shift 0.0
+  --qoi-rtol 1e-06
+  --seed None
+  --serial-threads 4
+  --source-order 0.25
+  --source-prior-order 1.5
+  --source-reference-degree 180
+  --spacing 8.0
+  --std-samples 0
+  --steric-depth-scale-m 0.0
+  --steric-dyn-std-ratio 0.75
+  --steric-order 3.0
+  --steric-scale-km 280.0
+  --steric-std-mm 46.0
+  --surrogate-degree 32
+  --truth-years None
+
+Joint Inversion (Alt + GRACE) Metrics
+======================================
+

@@ -8,11 +8,13 @@ from unittest.mock import patch
 from pyshtools import SHGrid
 import regionmask
 import geopandas as gpd
-from shapely.geometry import Polygon
+from cartopy import crs as ccrs
+from pyproj import Transformer
+from shapely.geometry import Point, Polygon
 
 from unittest.mock import MagicMock
 from pyslfp.core import EarthModel
-from pyslfp.core.regions import Regions
+from pyslfp.core.regions import Regions, _to_lonlat
 
 
 # ==================================================================== #
@@ -65,6 +67,36 @@ def mock_gdf():
     )
 
     return gdf
+
+
+@pytest.fixture
+def polar_gdf():
+    """
+    Provides two basins in polar stereographic coordinates (EPSG:3031), as the
+    IMBIE basins are drawn: a cap about the South Pole bounded by 80S, and a
+    band from 72S to 78S and from 170E to 170W, across the antimeridian.
+    Neither has a faithful outline in longitude and latitude.
+    """
+    to_polar = Transformer.from_crs("EPSG:4326", "EPSG:3031", always_xy=True)
+
+    cap_lons = np.arange(0.0, 360.0, 1.0)
+    cap = Polygon(zip(*to_polar.transform(cap_lons, np.full_like(cap_lons, -80.0))))
+
+    band_lons = np.arange(170.0, 190.5, 0.5)
+    band = Polygon(
+        zip(
+            *to_polar.transform(
+                np.concatenate([band_lons, band_lons[::-1]]),
+                np.concatenate(
+                    [np.full_like(band_lons, -72.0), np.full_like(band_lons, -78.0)]
+                ),
+            )
+        )
+    )
+
+    return gpd.GeoDataFrame(
+        {"Subregion": ["Cap", "Band"], "geometry": [cap, band]}, crs="EPSG:3031"
+    )
 
 
 # ==================================================================== #
@@ -173,8 +205,7 @@ def test_shapefile_lazy_loading(mock_read_file, mock_ensure, region_engine, mock
     Test that shapefile datasets lazily load and trigger the downloader.
     We use the real mock_gdf to satisfy regionmask's strict type checking.
     """
-    # 1. Setup the mock to handle the chain and return the real GeoDataFrame
-    # This allows self._imbie_ant_gdf = gpd.read_file(path).to_crs(epsg=4326) to work
+    # 1. Setup the mock to return the real GeoDataFrame from gpd.read_file
     mock_read_file.return_value = mock_gdf
 
     # We must patch 'to_crs', 'dissolve', and 'reset_index' on the mock_gdf itself
@@ -200,17 +231,17 @@ def test_shapefile_lazy_loading(mock_read_file, mock_ensure, region_engine, mock
 @patch("pyslfp.core.regions.ensure_data")
 @patch("pyslfp.core.regions.gpd.read_file")
 def test_shapefile_projection_routing(
-    mock_read_file, mock_ensure, region_engine, mock_gdf
+    mock_read_file, mock_ensure, region_engine, polar_gdf
 ):
     """
     Test that _apply_regionmask correctly extracts the region from the
     generated regionmask object and creates a valid SHGrid.
     """
     # Setup mocks
-    mock_read_file.return_value.to_crs.return_value = mock_gdf
+    mock_read_file.return_value = polar_gdf
 
     # Request a specific region projection
-    proj = region_engine.imbie_ant_projection("AntA", value=0)
+    proj = region_engine.imbie_ant_projection("Band", value=0)
 
     assert isinstance(proj, SHGrid)
     assert np.all((proj.data == 0) | (proj.data == 1))
@@ -223,20 +254,139 @@ def test_shapefile_projection_routing(
 @patch("pyslfp.core.regions.ensure_data")
 @patch("pyslfp.core.regions.gpd.read_file")
 def test_shapefile_projection_non_extended(
-    mock_read_file, mock_ensure, region_engine, non_extended_region_engine, mock_gdf
+    mock_read_file, mock_ensure, region_engine, non_extended_region_engine, polar_gdf
 ):
     """
     Test that _apply_regionmask on a non-extended grid returns a non-extended
     SHGrid matching the extended mask without its redundant row and column.
     """
-    mock_read_file.return_value.to_crs.return_value = mock_gdf
+    mock_read_file.return_value = polar_gdf
 
-    extended = region_engine.imbie_ant_projection("AntA", value=0)
-    non_extended = non_extended_region_engine.imbie_ant_projection("AntA", value=0)
+    for name in ["Cap", "Band"]:
+        extended = region_engine.imbie_ant_projection(name, value=0)
+        non_extended = non_extended_region_engine.imbie_ant_projection(name, value=0)
 
-    assert non_extended.extend is False
-    assert non_extended.data.shape == (extended.nlat - 1, extended.nlon - 1)
-    assert np.array_equal(non_extended.data, extended.data[:-1, :-1])
+        assert non_extended.extend is False
+        assert non_extended.data.shape == (extended.nlat - 1, extended.nlon - 1)
+        assert np.array_equal(non_extended.data, extended.data[:-1, :-1])
+
+
+@patch("pyslfp.core.regions.ensure_data")
+@patch("pyslfp.core.regions.gpd.read_file")
+def test_projected_basins_about_pole_and_across_antimeridian(
+    mock_read_file, mock_ensure, region_engine, polar_gdf
+):
+    """
+    Test that basins drawn in a polar CRS are masked in that CRS, so that one
+    containing the pole and one crossing the antimeridian come out whole.
+    """
+    mock_read_file.return_value = polar_gdf
+    lon_mesh, lat_mesh = np.meshgrid(region_engine.lons(), region_engine.lats())
+
+    # The cap covers every point south of its edge, the pole included.
+    cap = region_engine.imbie_ant_projection("Cap", value=0).data == 1
+    assert np.all(cap[lat_mesh < -81.0])
+    assert not np.any(cap[lat_mesh > -79.0])
+
+    # The band covers the points either side of 180 degrees, and no others.
+    band = region_engine.imbie_ant_projection("Band", value=0).data == 1
+    inside = (
+        (lat_mesh > -77.5)
+        & (lat_mesh < -72.5)
+        & (lon_mesh > 171.0)
+        & (lon_mesh < 189.0)
+    )
+    outside = (
+        (lat_mesh > -71.0)
+        | (lat_mesh < -79.0)
+        | (lon_mesh < 169.0)
+        | (lon_mesh > 191.0)
+    )
+    assert np.any(inside[:, lon_mesh[0] < 180.0])
+    assert np.any(inside[:, lon_mesh[0] > 180.0])
+    assert np.all(band[inside])
+    assert not np.any(band[outside])
+
+
+def test_to_lonlat_about_pole_and_across_antimeridian(polar_gdf, mock_gdf):
+    """
+    Test that polygons in a projected CRS are converted to longitude and
+    latitude whole: the cap closed round the pole, and the band cut at the
+    antimeridian into parts either side of it. Polygons already in longitude
+    and latitude are left as they are.
+    """
+    lonlat = _to_lonlat(polar_gdf)
+    assert lonlat.crs.to_epsg() == 4326
+    assert list(lonlat["Subregion"]) == ["Cap", "Band"]
+    assert lonlat.is_valid.all()
+    xmin, ymin, xmax, ymax = lonlat.total_bounds
+    assert xmin >= -180.0 and xmax <= 180.0 and ymin >= -90.0
+
+    cap, band = lonlat.geometry
+    lons = np.arange(-179.5, 180.0, 1.0)
+    assert all(cap.contains(Point(lon, -85.0)) for lon in lons)
+    assert not any(cap.contains(Point(lon, -75.0)) for lon in lons)
+
+    assert band.geom_type == "MultiPolygon"
+    assert band.contains(Point(175.0, -75.0))
+    assert band.contains(Point(-175.0, -75.0))
+    assert not band.contains(Point(0.0, -75.0))
+    assert not band.contains(Point(175.0, -70.0))
+
+    assert _to_lonlat(mock_gdf).geometry.geom_equals(mock_gdf.geometry).all()
+
+
+@patch("pyslfp.core.regions.ensure_data")
+@patch("pyslfp.core.regions.gpd.read_file")
+def test_projected_regions_agree_with_projection(
+    mock_read_file, mock_ensure, region_engine, polar_gdf
+):
+    """
+    Test that the regionmask regions of a dataset drawn in a projected CRS,
+    held in longitude and latitude, mask the grid as the projection computed
+    in that CRS does, up to points on the boundaries.
+    """
+    mock_read_file.return_value = polar_gdf
+    regions = region_engine.imbie_ant_regions
+    lons, lats = region_engine.lons()[:-1], region_engine.lats()
+    masks = regions.mask_3D(lons, lats, drop=False)
+
+    for name in ["Cap", "Band"]:
+        projection = region_engine.imbie_ant_projection(name, value=0).data[:, :-1]
+        mask = masks.sel(region=regions.map_keys(name)).values
+        assert np.count_nonzero(mask != (projection == 1)) <= 2
+
+
+@patch("pyslfp.core.regions.ensure_data")
+@patch("pyslfp.core.regions.gpd.read_file")
+def test_region_without_grid_points_warns(
+    mock_read_file, mock_ensure, region_engine, polar_gdf
+):
+    """
+    Test that a region too small to hold a grid point gives a warning and an
+    empty mask, both for a dataset in longitude and latitude, masked by
+    regionmask, and for one in a projected CRS.
+    """
+    # A box of a tenth of a degree, between the grid points at lmax=64.
+    tiny = Polygon([(0.3, 0.3), (0.3, 0.4), (0.4, 0.4), (0.4, 0.3)])
+    big = Polygon([(0, 0), (0, 10), (10, 10), (10, 0)])
+    mock_read_file.return_value = gpd.GeoDataFrame(
+        {"HYBAS_ID": ["101", "102"], "geometry": [big, tiny]}, crs="EPSG:4326"
+    )
+    with pytest.warns(UserWarning, match="contain no grid points"):
+        proj = region_engine.hydrobasin_projection("102", value=0)
+    assert np.all(proj.data == 0)
+
+    to_polar = Transformer.from_crs("EPSG:4326", "EPSG:3031", always_xy=True)
+    x, y = to_polar.transform(45.3, -75.3)
+    polar_tiny = Polygon([(x, y), (x + 1000, y), (x + 1000, y + 1000), (x, y + 1000)])
+    mock_read_file.return_value = gpd.GeoDataFrame(
+        {"Subregion": ["Cap", "Tiny"], "geometry": [polar_gdf.geometry[0], polar_tiny]},
+        crs="EPSG:3031",
+    )
+    with pytest.warns(UserWarning, match="contain no grid points"):
+        proj = region_engine.imbie_ant_projection("Tiny", value=0)
+    assert np.all(proj.data == 0)
 
 
 def test_invalid_dataset_key(region_engine):
@@ -330,17 +480,21 @@ def test_ar6_composite_projection(region_engine):
 @patch("pyslfp.core.regions.ensure_data")
 @patch("pyslfp.core.regions.gpd.read_file")
 def test_shapefile_composite_routing(
-    mock_read_file, mock_ensure, region_engine, mock_gdf
+    mock_read_file, mock_ensure, region_engine, polar_gdf
 ):
     """Test that _apply_regionmask handles a list of regions via np.any()."""
-    mock_read_file.return_value.to_crs.return_value = mock_gdf
+    mock_read_file.return_value = polar_gdf
 
     # Test passing a list to the mocked IMBIE dataset
-    proj = region_engine.imbie_ant_projection(["AntA", "AntB"], value=0)
+    proj = region_engine.imbie_ant_projection(["Cap", "Band"], value=0)
+    cap = region_engine.imbie_ant_projection("Cap", value=0)
+    band = region_engine.imbie_ant_projection("Band", value=0)
 
     assert isinstance(proj, SHGrid)
     assert np.all((proj.data == 0) | (proj.data == 1))
-    assert np.sum(proj.data) > 0  # Ensure it actually accumulated both regions
+    # Ensure it actually accumulated both regions
+    assert np.array_equal(proj.data, np.maximum(cap.data, band.data))
+    assert np.sum(proj.data) > max(np.sum(cap.data), np.sum(band.data))
 
 
 @pytest.mark.slow
@@ -416,6 +570,49 @@ def test_real_imbie_ant_projection(region_engine):
     assert "G-H" in names
     proj = region_engine.imbie_ant_projection("G-H", value=0.0)
     assert np.max(proj.data) == 1.0
+
+
+@pytest.mark.slow
+def test_real_imbie_ant_basins_near_pole(region_engine):
+    """
+    Test the IMBIE basins about the South Pole: no grid point lies in two of
+    them, the pole lies in Jpp-K, and E-Ep, which crosses the antimeridian,
+    covers 180 degrees but not 0 degrees at 86S.
+    """
+    masks = {
+        name: region_engine.imbie_ant_projection(name, value=0.0).data == 1.0
+        for name in region_engine.list_imbie_ant_regions()
+    }
+    assert np.max(sum(mask.astype(int) for mask in masks.values())) == 1
+
+    # The final row of the extended grid is the South Pole.
+    assert region_engine.lats()[-1] == -90.0
+    assert np.all(masks["Jpp-K"][-1])
+
+    lats, lons = region_engine.lats(), region_engine.lons()
+    i = np.argmin(np.abs(lats + 86.0))
+    assert masks["E-Ep"][i, np.argmin(np.abs(lons - 180.0))]
+    assert not masks["E-Ep"][i, 0]
+
+
+@pytest.mark.slow
+def test_real_basin_regions_agree_with_projection(region_engine):
+    """
+    Test that the regionmask regions of the IMBIE and Greenland basins, held
+    in longitude and latitude, mask the grid as the projections computed in
+    polar stereographic coordinates do, up to points on the boundaries.
+    """
+    lons, lats = region_engine.lons()[:-1], region_engine.lats()
+    for regions, projection in [
+        (region_engine.imbie_ant_regions, region_engine.imbie_ant_projection),
+        (region_engine.mouginot_grl_regions, region_engine.mouginot_grl_projection),
+    ]:
+        assert all(polygon.is_valid for polygon in regions.polygons)
+        masks = regions.mask_3D(lons, lats, drop=False)
+        for name in regions.names:
+            expected = projection(name, value=0.0).data[:, :-1] == 1.0
+            mask = masks.sel(region=regions.map_keys(name)).values
+            assert np.count_nonzero(mask != expected) <= 2, name
 
 
 @pytest.mark.slow
@@ -507,6 +704,23 @@ def test_list_all_regions(mock_read_file, mock_ensure, region_engine, mock_gdf):
     assert "101" in all_regions["HydroBASINS (Level 3)"]
     assert "Mocked Ocean Basin" in all_regions["Natural Earth (Oceans)"]
     assert "GlacA" in all_regions["GTN-G (Glacier Regions)"]
+
+
+def test_boundaries_plotted_in_crs_of_basins(region_engine, polar_gdf, mock_gdf):
+    """
+    Test that boundaries are handed to cartopy in the CRS of their
+    GeoDataFrame: polar stereographic for basins drawn in it, and longitude
+    and latitude otherwise.
+    """
+    ax = MagicMock()
+    region_engine._plot_gdf_boundaries(ax, polar_gdf, "Subregion", None)
+    crs = ax.add_geometries.call_args.kwargs["crs"]
+    assert isinstance(crs, ccrs.Projection)
+    assert crs.to_epsg() == 3031
+
+    ax.reset_mock()
+    region_engine._plot_gdf_boundaries(ax, mock_gdf, "Subregion", ["AntA"])
+    assert isinstance(ax.add_geometries.call_args.kwargs["crs"], ccrs.PlateCarree)
 
 
 @pytest.mark.slow

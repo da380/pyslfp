@@ -1,0 +1,30 @@
+Run: grace_heldout.py, 2026-11-20T18:07:52, pyslfp 3.0.0 (commit 8dcd095 with local changes)
+Settings:
+  --corrections-scale-km 2000.0
+  --corrections-std-mm 1.0
+  --gia-lmax None
+  --gia-scale 1.0
+  --gia-years 1.0
+  --grace-convention stokes
+  --held-out 5
+  --lmax 64
+  --map-field -1
+  --max-jobs 4
+  --min-prior-order 1.05
+  --modulate None
+  --modulation-scale-km 300.0
+  --noise-order 2.0
+  --noise-polar-ratio 0.5
+  --noise-scale-km 300.0
+  --noise-std-map None
+  --noise-std-mm 5.0
+  --noise-std-variable uncertainty
+  --obs-degree 30
+  --parallel True
+  --plot-maps False
+  --prior-mean False
+  --qoi-rtol 1e-06
+  --seed None
+  --serial-threads None
+  --smoothing-scale-km 500.0
+  --truth confined

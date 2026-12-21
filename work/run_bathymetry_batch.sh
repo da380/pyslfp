@@ -7,6 +7,11 @@
 # Usage: ./run_bathymetry_batch.sh
 set -euo pipefail
 
+# Line-buffer Python's stdout so progress appears in the log immediately when
+# output is piped or redirected (e.g. nohup, tee) rather than sitting in an 8 KB
+# buffer until the process exits.
+export PYTHONUNBUFFERED=1
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Prefer the project virtualenv, fall back to whatever python3 is on PATH.
@@ -20,6 +25,9 @@ cases=(
     "0 0"
     "6 0"
     "6 1"
+    "13 0.442"
+    "13 1"
+    "25 0.710"
 )
 
 for case in "${cases[@]}"; do

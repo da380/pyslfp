@@ -247,7 +247,7 @@ def extract_fields(new_state: EarthState, params) -> dict:
         new_state.ocean_function.data == 0,
         bedrock_m + ice_thickness_m,
         np.where(
-            ice_thickness_m > 0.1,  # guard against ringing
+            ice_thickness_m > 0.01,  # guard against ringing
             ice_thickness_m * (1 - rho_i / rho_w),
             bedrock_m,
         ),

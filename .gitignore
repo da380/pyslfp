@@ -27,3 +27,9 @@ docs/build/
 
 
 
+
+# Generated bathymetry outputs and high-resolution ETOPO inputs (too large for git)
+work/bathymetry/
+work/bathymetry-hi/
+pyslfp/data/ETOPO_2022_bedrock_2.nc
+pyslfp/data/ETOPO_2022_ice_thickness_2.nc
